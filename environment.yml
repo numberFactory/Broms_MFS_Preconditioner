@@ -1,0 +1,10 @@
+name: FastMFS
+channels:
+  - conda-forge
+  - nodefaults
+dependencies:
+  - scipy<=1.15
+  - numpy
+  - numba
+  - pyvista
+  - icosphere
