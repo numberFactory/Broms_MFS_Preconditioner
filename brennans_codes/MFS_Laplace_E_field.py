@@ -107,8 +107,6 @@ def G(x, y, L, Np=0):
                     Green += 1.0 / (4.0 * np.pi * r)
     return Green
 
-
-
 @njit(fastmath=True)
 def grad_G(x, y, L, Np=0):
     """
