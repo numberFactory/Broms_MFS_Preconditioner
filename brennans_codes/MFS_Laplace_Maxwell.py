@@ -1,5 +1,3 @@
-# Use this code to calvulate actual forces
-
 import numpy as np
 import pyvista as pv
 from scipy.linalg import qr
@@ -318,4 +316,3 @@ if __name__ == "__main__":
     # plotter.add_mesh(mesh, scalars="Stress Magnitude", cmap="viridis")
     # plotter.add_axes()
     # plotter.show()
-

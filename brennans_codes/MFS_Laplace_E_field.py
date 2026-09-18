@@ -1,5 +1,3 @@
-# Use this code to to measure error against analytical solutions
-
 import numpy as np
 import pyvista as pv
 from scipy.linalg import qr
@@ -37,6 +35,7 @@ dx = L/N
 X, Y, Z = compute_grid(L, N)
 R = np.sqrt(X**2 + Y**2 + Z**2)
 
+# Define the exterior of the sphere (collocation nodes)
 nu_1 = 10
 x_bdry, faces_bdry = icosphere(nu_1)
 print(f"Number of boundary points: {x_bdry.shape[0]}")
@@ -46,6 +45,7 @@ areg = 1e-4 #min_sep
 scale_R = (min_sep / h_mesh)
 x_bdry *= scale_R
 
+# Define the interior of the sphere (Source nodes)
 nu_2 = 9
 x_source, faces_source = icosphere(nu_2)
 x_source = 0.5 * scale_R* x_source
@@ -53,12 +53,8 @@ x_source = 0.5 * scale_R* x_source
 a *= scale_R
 D *= scale_R
 
-
-
 R_sphere = 0.5*np.max(pdist(x_bdry, metric='euclidean')) 
 print(f"half R_sphere = {0.5*R_sphere:.8f}")
-
-
 
 cut = R < (a-0.01*dx)
 
@@ -300,7 +296,7 @@ def get_MFS_solve(U0, G, grad_G, n_hat, x_bdry, x_src, Y, Z, x0 = 0.0, Np=0):
 # Boundary normals
 normals = x_bdry / np.linalg.norm(x_bdry, axis=1)[:, None]
 Yeval, Zeval = compute_eval_grid(L,N)
-x0=0.0
+x0 = 0.0
 A, b, Psi_mfs, Umfs, Vmfs, Wmfs = get_MFS_solve(U, G, grad_G, normals, x_bdry, x_source, Yeval, Zeval, x0=0.0, Np=0)
 
 # Compute analytic solution and error on Y-Z slice
@@ -313,8 +309,8 @@ Error = np.abs(Psi_mfs - Psi_exact_2)
 print('max Phi exact:', np.max(Psi_exact_2.flatten()))
 print('min Phi exact:', np.min(Psi_exact_2.flatten()))
 
-print('max Phi:', np.max(Psi_mfs.flatten()))
-print('min Phi:', np.min(Psi_mfs.flatten()))
+print('max Phi approx:', np.max(Psi_mfs.flatten()))
+print('min Phi approx:', np.min(Psi_mfs.flatten()))
 
 
 
@@ -467,4 +463,3 @@ plotter.show(title="YZ Plane Slice of φ with 3D Grid")
 
 
 ################################################
-

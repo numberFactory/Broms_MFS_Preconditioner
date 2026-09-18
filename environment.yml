@@ -7,4 +7,6 @@ dependencies:
   - numpy
   - numba
   - pyvista
-  - icosphere
+  - pip
+  - pip:
+      - icosphere
