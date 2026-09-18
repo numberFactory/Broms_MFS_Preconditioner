@@ -1,6 +1,7 @@
 # Uses the methods outlined in https://doi.org/10.1007/s10444-025-10258-4 to efficiently solve the MFS sphere problem
 import numpy as np
 from numba import njit, prange
+from scipy.sparse.linalg import gmres
 from scipy.space.distance import pdist
 from icosphere import icosphere
 import sys
@@ -92,13 +93,52 @@ def interactionMatrixBuilder(xi,yj):
             S[i,j] = G(xi[i,:],yj[j,:])
     return S
 
-def sysBuilder():
-    A = np.zeros
+def scaleShiftSphere(coords, center, r):
+    '''
+    Takes coordinates of icosphere and scales them
+    Parameters
+    ----------
+    coords : ndarry of shape (3,n)
+        points on an icosphere centered at the origin
+    r : float
+        value to scale sphere by
+    center: ndarray of shape (3,)
+        Point to shift center to
 
+    Returns
+    -------
+    output is defined implicitly, but it's the points of the sphere centered at center and scaled by r
+
+    '''
+    return coords*r+center
+
+def sysBuilder(x_ico_coords, y_ico_coords, centers, radii, eps = 1):
+    P = radii.len()
+    n, m = x_coords.shape[0], y_coords.shape[0]
+    A = np.eye((P*m,P*n))
+
+    # Work out the preconditioner
+    x_coords = scaleShiftSphere(x_ico_coords, centers[0,:], radii[0])
+    y_coords = scaleShiftSphere(y_ico_coords, centers[0,:], radii[0])
+    S = interactionMatrixBuilder(x_coords, y_coords)
+    [U,Sigs,V] = np.ling.svd(S)
+    # put something here for truncating off singular values
+    S_dagger = V.T * 1/Sigs @ U.T
+
+    # Solve from here using GMRES, but it's friday and I don't wanna figure out how to do that
+    for i in range(P):
+        for j in range(P):
+            x_coords = scaleShiftSphere(x_ico_coords, centers[0,:], radii[0])
+            y_coords = scaleShiftSphere(y_ico_coords, centers[0,:], radii[0])
+            A[(i-1)*m:(i*m)-1,(j-1)*n:(j*n)-1] = S_dagger @ interactionMatrixBuilder(x_coords, y_coords)
+    # Still need to apply the preconditioner to the Rhs (and GMRES this thang)
+    return A
+            
 def main():
     # Control Panel General use
     x_div_freq = 10
     geo_file = "Geometry\\1sphere.csv"
+    eps = 1e-5 # Desired level of accuracy
 
     # Control Panel Expert use
     y_div_freq = x_div_freq -1 # This should be set such that m = 1.2 n
@@ -106,8 +146,9 @@ def main():
     # Part 1: Define control volumes, collocation nodes and sources
     y_coords, y_faces = icosphere(y_div_freq)    # Get points for sources
     x_coords, x_faces = icosphere(x_div_freq)     # Get points for boundaries
-    geometryReader(geo_file)
+    centers, radii = geometryReader(geo_file)
 
+    sysBuilder(x_coords, y_coords, centers, radii, eps = 1)
     #Part : Build the A matrix
     
 
