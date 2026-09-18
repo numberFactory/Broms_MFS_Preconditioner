@@ -1,6 +1,6 @@
 # Uses the methods outlined in https://doi.org/10.1007/s10444-025-10258-4 to efficiently solve the MFS sphere problem
 import numpy as np
-from numba import njit
+from numba import njit, prange
 from scipy.space.distance import pdist
 from icosphere import icosphere
 import sys
@@ -29,6 +29,8 @@ def gradG(x,y):
     """
     Gradient of Fundamental solution to a sphere over a dielectric plane in 3D.
     
+    Currently unused in the code, but written since I was here anyway.
+
     Parameters
     ----------
     x : ndarray of shape (3,)
@@ -67,6 +69,29 @@ def geometryReader(filename):
     centers, radii = spheres[:3,:], spheres[3,:]
     return centers, radii
 
+def interactionMatrixBuilder(xi,yj):
+    '''
+    Builds the interaction matrix between the collocation nodes (x) in particle i and source nodes (y) in particle j
+
+    Parameters
+    ----------
+    xi : ndarray of shape (m,3)
+        Coords of evaluation point in particle i
+    yj : ndarray of shape (n,3)
+        Coords of source points in particle j
+
+    Returns
+    -------
+    S : ndarray of shape (m,n)
+        Sij - matrix with the contributions of the sources y in particle j to evaluation nodes x in particle i
+    '''
+    n, m = xi.shape[0], yj.shape[0]
+    S = np.zeros(n,m)
+    for i in range(n):
+        for j in range(m):
+            S[i,j] = G(xi[i,:],yj[j,:])
+    return S
+
 def sysBuilder():
     A = np.zeros
 
@@ -76,7 +101,7 @@ def main():
     geo_file = "Geometry\\1sphere.csv"
 
     # Control Panel Expert use
-    y_div_freq = x_div_freq -1
+    y_div_freq = x_div_freq -1 # This should be set such that m = 1.2 n
 
     # Part 1: Define control volumes, collocation nodes and sources
     y_coords, y_faces = icosphere(y_div_freq)    # Get points for sources
