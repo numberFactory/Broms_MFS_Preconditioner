@@ -96,6 +96,7 @@ def interactionMatrixBuilder(xi,yj):
 def scaleShiftSphere(coords, center, r):
     '''
     Takes coordinates of icosphere and scales them
+
     Parameters
     ----------
     coords : ndarry of shape (3,n)
@@ -112,7 +113,27 @@ def scaleShiftSphere(coords, center, r):
     '''
     return coords*r+center
 
-def sysBuilder(x_ico_coords, y_ico_coords, centers, radii, eps = 1):
+def sysBuilder(x_ico_coords, y_ico_coords, centers, radii, eps = 1e-3):
+    '''
+    Builds the linear system S(alpha) = eta that represents the MFS approximation to the multi-sphere problem and solves for x.
+    Parameters
+    ----------
+    x_ico_coords : ndarray of shape(n,3)
+        Coordinates of all evaluation nodes on a given sphere stencil
+    y_ico_coords : ndarray of shape (m,3)
+        Coordinates for all sources withing a given sphere stencil
+    centers : ndarray of shape (3,n)
+        Coordinates of the center of each particle being simulated
+    radii : ndarray of shape (,n)
+        Radius of each sphere being simulated
+    eps : float
+        Desired tolerance for solution, default setting is 1e-3
+
+    Returns
+    -------
+    alpha : ndarray of shape(P*m)
+        Weights for fundamental solutions to solve PDE.
+    '''
     P = radii.len()
     n, m = x_coords.shape[0], y_coords.shape[0]
     A = np.eye((P*m,P*n))
