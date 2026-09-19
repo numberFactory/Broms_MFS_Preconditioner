@@ -144,6 +144,7 @@ def sysBuilder(x_ico_coords, y_ico_coords, centers, radii, eps = 1e-3):
     S = interactionMatrixBuilder(x_coords, y_coords)
     [U,Sigs,V] = np.ling.svd(S)
     # put something here for truncating off singular values
+    # Check out line 243 of MFS_Laplace_E_field.py for a similar implementation
     S_dagger = V.T * 1/Sigs @ U.T
 
     # Solve from here using GMRES, but it's friday and I don't wanna figure out how to do that
@@ -152,6 +153,7 @@ def sysBuilder(x_ico_coords, y_ico_coords, centers, radii, eps = 1e-3):
             x_coords = scaleShiftSphere(x_ico_coords, centers[0,:], radii[0])
             y_coords = scaleShiftSphere(y_ico_coords, centers[0,:], radii[0])
             A[(i-1)*m:(i*m)-1,(j-1)*n:(j*n)-1] = S_dagger @ interactionMatrixBuilder(x_coords, y_coords)
+            # Missing code to build RHS, see line 243 in MFS_Laplace_E_field for how brennan implemented it.
     # Still need to apply the preconditioner to the Rhs (and GMRES this thang)
     return A
             
