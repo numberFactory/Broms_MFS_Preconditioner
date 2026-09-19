@@ -124,11 +124,13 @@ def scaleShiftSphere(coords, center, r):
     '''
     return coords*r+center
 
-def sysBuilder(x_ico_coords, y_ico_coords, centers, radii, delta=0.85, eps = 1e-3, verbose = False):
+def sysBuilder(U0, x_ico_coords, y_ico_coords, centers, radii, delta=0.85, eps = 1e-3, verbose = False):
     '''
     Builds the linear system S(alpha) = eta that represents the MFS approximation to the multi-sphere problem and solves for x.
     Parameters
     ----------
+    U0 = float
+        function that defines boundary condition on the surface of each sphere
     x_ico_coords : ndarray of shape(n,3)
         Coordinates of all evaluation nodes on a given sphere stencil
     y_ico_coords : ndarray of shape (m,3)
@@ -152,11 +154,14 @@ def sysBuilder(x_ico_coords, y_ico_coords, centers, radii, delta=0.85, eps = 1e-
     '''
     P = radii.size
     m, n = x_ico_coords.shape[0], y_ico_coords.shape[0]
-    A = np.eye(P*n)
+    A = np.eye(P*m)
+    alpha = np.zeros((P*m,))
+    gamma = np.zeros((P*m,))
+    eta = np.zeros((P*m,))
 
     # Work out the preconditioner
     if verbose:
-        print("Building Preconditioner")
+        print("Building Preconditioner...")
     x_coords = scaleShiftSphere(x_ico_coords, centers[0,:], radii[0])
     y_coords = scaleShiftSphere(y_ico_coords, centers[0,:], delta*radii[0])
     S = interactionMatrixBuilder(x_coords, y_coords)
@@ -165,18 +170,20 @@ def sysBuilder(x_ico_coords, y_ico_coords, centers, radii, delta=0.85, eps = 1e-
     S_dagger = ((V[keep, :]).T * 1/D[keep]) @ U[:, keep].T
     # Solve from here using GMRES, but it's friday and I don't wanna figure out how to do that
     if verbose:
-        print("Building Linear System")
+        print("Building Linear System...")
     for i in range(P):
         for j in range(P):
             if i == j:
                 continue
             x_coords = scaleShiftSphere(x_ico_coords, centers[i,:], radii[i])
             y_coords = scaleShiftSphere(y_ico_coords, centers[j,:], delta*radii[j])
-            A[i*n:(i+1)*n,j*n:(j+1)*n] = S_dagger @ interactionMatrixBuilder(x_coords, y_coords)
+            A[i*m:(i+1)*m,j*m:(j+1)*m] =  interactionMatrixBuilder(x_coords, y_coords) @ S_dagger
+            eta[i*m:(i+1)*m] = S_dagger @ U0(x_coords) # check this
             # Missing code to build RHS, see line 231 in MFS_Laplace_E_field for how brennan implemented it.
     # Still need to apply the preconditioner to the Rhs (and GMRES this thang)
     if verbose:
-        print("Solving for source weights")
+        print("Solving for source weights...")
+    gmres(A, eta, maxiter = 100) # need to add preconditioner
     return A
             
 def main():
@@ -184,6 +191,7 @@ def main():
     x_div_freq = 10
     geo_file = "C:\\Users\\hughs\\GitRepos\\MFS_Project\\Geometry\\1sphere.csv"
     eps = 1e-5 # Desired level of accuracy
+    U0 = lambda x: 1.0 - x[:,2]
 
     # Control Panel Expert use
     y_div_freq = x_div_freq -1 # This should be set such that m = 1.2 n
@@ -193,7 +201,7 @@ def main():
     x_coords, x_faces = icosphere(x_div_freq)     # Get points for boundaries
     centers, radii = geometryReader(geo_file)
 
-    sysBuilder(x_coords, y_coords, centers, radii, eps = eps, verbose = True)
+    sysBuilder(U0, x_coords, y_coords, centers, radii, eps = eps, verbose = True)
     #Part : Build the A matrix
     
 
