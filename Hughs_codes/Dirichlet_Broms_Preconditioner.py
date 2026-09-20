@@ -151,40 +151,53 @@ def sysBuilder(U0, x_ico_coords, y_ico_coords, centers, radii, delta=0.85, eps =
     -------
     alpha : ndarray of shape(P*m)
         Weights for fundamental solutions to solve PDE.
+    A : ndarray of shape (P*m,P*m)
+        Preconditioned coefficient matrix for corresponding linear system
+    alpha : ndarray of shape (p*n,)
+        Weights for MFS solution
+    eta : ndarray of shape (P*M,)
+        Right hand side for Linear system
+    
     '''
     P = radii.size
     m, n = x_ico_coords.shape[0], y_ico_coords.shape[0]
     A = np.eye(P*m)
-    alpha = np.zeros((P*m,))
-    gamma = np.zeros((P*m,))
     eta = np.zeros((P*m,))
 
     # Work out the preconditioner
     if verbose:
-        print("Building Preconditioner...")
+        print("Building Preconditioner...", end='\r')
     x_coords = scaleShiftSphere(x_ico_coords, centers[0,:], radii[0])
     y_coords = scaleShiftSphere(y_ico_coords, centers[0,:], delta*radii[0])
     S = interactionMatrixBuilder(x_coords, y_coords)
     [U,D,V] = np.linalg.svd(S, full_matrices=False)
     keep = D > eps # check to make sure this is what they actually did in the paper
     S_dagger = ((V[keep, :]).T * 1/D[keep]) @ U[:, keep].T
+    S_lowrank = U[:, keep] @ ((V[keep, :]) * 1/D[keep])
     # Solve from here using GMRES, but it's friday and I don't wanna figure out how to do that
+    A_inv = np.kron(np.eye(P), S_lowrank)
     if verbose:
-        print("Building Linear System...")
+        print("Preconditioner built.                ", end='\n')
+        print("Building Linear System...", end='\r')
     for i in range(P):
         for j in range(P):
             if i == j:
+                x_coords = scaleShiftSphere(x_ico_coords, centers[i,:], radii[i])
+                eta[i*m:(i+1)*m] = U0(x_coords) # check this
                 continue
             x_coords = scaleShiftSphere(x_ico_coords, centers[i,:], radii[i])
             y_coords = scaleShiftSphere(y_ico_coords, centers[j,:], delta*radii[j])
             A[i*m:(i+1)*m,j*m:(j+1)*m] =  interactionMatrixBuilder(x_coords, y_coords) @ S_dagger
-            eta[i*m:(i+1)*m] = S_dagger @ U0(x_coords) # check this
+            
             # Missing code to build RHS, see line 231 in MFS_Laplace_E_field for how brennan implemented it.
     # Still need to apply the preconditioner to the Rhs (and GMRES this thang)
     if verbose:
-        print("Solving for source weights...")
-    gmres(A, eta, maxiter = 100) # need to add preconditioner
-    return A
+        print("Linear System Built.           ", end='\n')
+        print("Solving for source weights...", end='\r')
+    gamma = gmres(A, eta, maxiter = 1) #placeholder for now.
+    if verbose:
+        print("Weights solved.              ", end='\n')
+    return alpha, A, eta
             
 def main():
     # Control Panel General use
@@ -201,7 +214,11 @@ def main():
     x_coords, x_faces = icosphere(x_div_freq)     # Get points for boundaries
     centers, radii = geometryReader(geo_file)
 
-    sysBuilder(U0, x_coords, y_coords, centers, radii, eps = eps, verbose = True)
+    alpha, A, eta = sysBuilder(U0, x_coords, y_coords, centers, radii, eps = eps, verbose = True)
+
+    np.savetext("Alpha.txt", alpha, delimiter = ',')
+    np.savetext("Precond_A.txt", A, delimiter = ',')
+    np.savetext("eta.txt", eta, delimiter = ',')
     #Part : Build the A matrix
     
 
