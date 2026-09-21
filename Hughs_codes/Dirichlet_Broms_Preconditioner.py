@@ -1,4 +1,5 @@
 # Uses the methods outlined in https://doi.org/10.1007/s10444-025-10258-4 to efficiently solve the MFS sphere problem
+# pyamg is another library that has gmres, if you want to get more information out of the gmres call
 import numpy as np
 from numba import njit, prange
 from scipy.sparse.linalg import gmres
@@ -180,7 +181,7 @@ def sysBuilder(U0, x_ico_coords, y_ico_coords, centers, radii, delta=0.85, eps =
         print("Preconditioner built.                ", end='\n')
         print("Building Linear System...", end='\r')
     for i in range(P):
-        for j in range(P):
+        for j in range([P]):
             if i == j:
                 x_coords = scaleShiftSphere(x_ico_coords, centers[i,:], radii[i])
                 eta[i*m:(i+1)*m] = U0(x_coords) # check this
@@ -188,7 +189,7 @@ def sysBuilder(U0, x_ico_coords, y_ico_coords, centers, radii, delta=0.85, eps =
             x_coords = scaleShiftSphere(x_ico_coords, centers[i,:], radii[i])
             y_coords = scaleShiftSphere(y_ico_coords, centers[j,:], delta*radii[j])
             A[i*m:(i+1)*m,j*m:(j+1)*m] =  interactionMatrixBuilder(x_coords, y_coords) @ S_dagger
-            
+            #A[j*m:(j+1)*m,i*m:(i+1)*m] =  interactionMatrixBuilder(y_coords, x_coords) @ S_dagger
             # Missing code to build RHS, see line 231 in MFS_Laplace_E_field for how brennan implemented it.
     # Still need to apply the preconditioner to the Rhs (and GMRES this thang)
     if verbose:
