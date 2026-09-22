@@ -181,7 +181,7 @@ def sysBuilder(U0, x_ico_coords, y_ico_coords, centers, radii, delta=0.85, eps =
         print("Preconditioner built.                ", end='\n')
         print("Building Linear System...", end='\r')
     for i in range(P):
-        for j in range([P]):
+        for j in range(P):
             if i == j:
                 x_coords = scaleShiftSphere(x_ico_coords, centers[i,:], radii[i])
                 eta[i*m:(i+1)*m] = U0(x_coords) # check this
@@ -189,13 +189,13 @@ def sysBuilder(U0, x_ico_coords, y_ico_coords, centers, radii, delta=0.85, eps =
             x_coords = scaleShiftSphere(x_ico_coords, centers[i,:], radii[i])
             y_coords = scaleShiftSphere(y_ico_coords, centers[j,:], delta*radii[j])
             A[i*m:(i+1)*m,j*m:(j+1)*m] =  interactionMatrixBuilder(x_coords, y_coords) @ S_dagger
-            #A[j*m:(j+1)*m,i*m:(i+1)*m] =  interactionMatrixBuilder(y_coords, x_coords) @ S_dagger
             # Missing code to build RHS, see line 231 in MFS_Laplace_E_field for how brennan implemented it.
     # Still need to apply the preconditioner to the Rhs (and GMRES this thang)
     if verbose:
         print("Linear System Built.           ", end='\n')
-        print("Solving for source weights...", end='\r')
-    gamma = gmres(A, eta, maxiter = 1) #placeholder for now.
+    #    print("Solving for source weights...", end='\r')
+    gamma, exit_code = gmres(A, eta) #placeholder for now.``
+    alpha = np.kron(np.eye(P), S_dagger) @ gamma
     if verbose:
         print("Weights solved.              ", end='\n')
     return alpha, A, eta
@@ -203,8 +203,8 @@ def sysBuilder(U0, x_ico_coords, y_ico_coords, centers, radii, delta=0.85, eps =
 def main():
     # Control Panel General use
     x_div_freq = 10
-    geo_file = "C:\\Users\\hughs\\GitRepos\\MFS_Project\\Geometry\\1sphere.csv"
-    eps = 1e-5 # Desired level of accuracy
+    geo_file = "C:\\Users\\m10857074\\GithubRepos\\MFS_Project\\Geometry\\1sphere.csv"
+    eps = 0 #1e-5 # Desired level of accuracy
     U0 = lambda x: 1.0 - x[:,2]
 
     # Control Panel Expert use
@@ -217,16 +217,9 @@ def main():
 
     alpha, A, eta = sysBuilder(U0, x_coords, y_coords, centers, radii, eps = eps, verbose = True)
 
-    np.savetext("Alpha.txt", alpha, delimiter = ',')
-    np.savetext("Precond_A.txt", A, delimiter = ',')
-    np.savetext("eta.txt", eta, delimiter = ',')
-    #Part : Build the A matrix
-    
-
-    # Part : Calculate pseudo inverse/preconditioner (can also do error bonding here)
-
-
-    # Part : Solve preconditioned problem
+    np.savetxt("results\\Alpha.txt", alpha, delimiter = ',')
+    np.savetxt("results\\Precond_A.txt", A, delimiter = ',')
+    np.savetxt("results\\eta.txt", eta, delimiter = ',')
 
     return 0
 
