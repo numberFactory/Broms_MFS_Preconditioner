@@ -1,10 +1,21 @@
 # Uses the methods outlined in https://doi.org/10.1007/s10444-025-10258-4 to efficiently solve the MFS sphere problem
 # pyamg is another library that has gmres, if you want to get more information out of the gmres call
 import numpy as np
+import matplotlib.pyplot as plt
 from numba import njit, prange
 from scipy.sparse.linalg import gmres
 from icosphere import icosphere
 import sys
+
+class gmres_counter(object):
+    # https://stackoverflow.com/questions/33512081/getting-the-number-of-iterations-of-scipys-gmres-iterative-method
+    def __init__(self, disp=True):
+        self._disp = disp
+        self.niter = 0
+    def __call__(self, rk=None):
+        self.niter += 1
+        if self._disp:
+            print('iter %3i\trk = %s' % (self.niter, str(rk)))
 
 @njit(fastmath=True)
 def G(x,y):
@@ -125,7 +136,68 @@ def scaleShiftSphere(coords, center, r):
     '''
     return coords*r+center
 
-def sysBuilder(U0, x_ico_coords, y_ico_coords, centers, radii, delta=0.85, eps = 1e-3, verbose = False):
+def directSolver(U0, x_ico_coords, y_ico_coords, centers, radii, delta=0.85, eps = 1e-3, verbose = False):
+    '''
+    Builds the linear system S(alpha) = eta that represents the MFS approximation to the multi-sphere problem and solves for x.
+    Parameters
+    ----------
+    U0 = float
+        function that defines boundary condition on the surface of each sphere
+    x_ico_coords : ndarray of shape(n,3)
+        Coordinates of all evaluation nodes on a given sphere stencil
+    y_ico_coords : ndarray of shape (m,3)
+        Coordinates for all sources withing a given sphere stencil
+    centers : ndarray of shape (3,n)
+        Coordinates of the center of each particle being simulated
+    radii : ndarray of shape (,n)
+        Radius of each sphere being simulated
+    delta : float
+        How far to offset source nodes into spheres, default value is 0.85, must be leq to 1
+    eps : float
+        Desired tolerance for solution, default setting is 1e-3
+    verbose : bool
+        Set True if you want verbose mode
+
+
+    Returns
+    -------
+    alpha : ndarray of shape(P*m)
+        Weights for fundamental solutions to solve PDE.
+    A : ndarray of shape (P*m,P*m)
+        Preconditioned coefficient matrix for corresponding linear system
+    alpha : ndarray of shape (p*n,)
+        Weights for MFS solution
+    eta : ndarray of shape (P*M,)
+        Right hand side for Linear system
+    
+    '''
+    P = radii.size
+    m, n = x_ico_coords.shape[0], y_ico_coords.shape[0]
+    A = np.zeros((P*m,P*n))
+    eta = np.zeros((P*m,))
+    # Work out the preconditioner
+    if verbose:
+        print("Building Linear System...", end='\r')
+    for i in range(P):
+        for j in range(P):
+            x_coords = scaleShiftSphere(x_ico_coords, centers[i,:], radii[i])
+            y_coords = scaleShiftSphere(y_ico_coords, centers[j,:], delta*radii[j])
+            A[i*m:(i+1)*m,j*n:(j+1)*n] =  interactionMatrixBuilder(x_coords, y_coords)
+            if i == j:
+                eta[i*m:(i+1)*m] = U0(x_coords) # check this
+    if verbose:
+        print("Linear System Built.           ", end='\n')
+    #    print("Solving for source weights...", end='\r')
+    counter = gmres_counter()
+    alpha, exit_code = gmres(A.T @ A, A.T @ eta, callback=counter) #placeholder for now.``
+    if verbose:
+        print("Weights solved.              ", end='\n')
+        print(f"Converged in {counter.niter} steps.")
+    if exit_code != 0:
+        print(f"GMRES failed to converge with exit code {exit_code}")
+    return alpha, A, eta
+
+def preconSolver(U0, x_ico_coords, y_ico_coords, centers, radii, delta=0.85, eps = 1e-3, verbose = False):
     '''
     Builds the linear system S(alpha) = eta that represents the MFS approximation to the multi-sphere problem and solves for x.
     Parameters
@@ -193,17 +265,22 @@ def sysBuilder(U0, x_ico_coords, y_ico_coords, centers, radii, delta=0.85, eps =
     # Still need to apply the preconditioner to the Rhs (and GMRES this thang)
     if verbose:
         print("Linear System Built.           ", end='\n')
-    #    print("Solving for source weights...", end='\r')
-    gamma, exit_code = gmres(A, eta) #placeholder for now.``
+        print("Solving for source weights...", end='\r')
+    counter = gmres_counter()
+    gamma, exit_code = gmres(A, eta, callback=counter) #placeholder for now.``
     alpha = np.kron(np.eye(P), S_dagger) @ gamma
-    if verbose:
+    if verbose and exit_code == 0 :
         print("Weights solved.              ", end='\n')
+        print(f"Converged in {counter.niter} steps.")
+    if exit_code != 0:
+        print(f"GMRES failed to converge with exit code {exit_code}")
     return alpha, A, eta
             
 def main():
     # Control Panel General use
     x_div_freq = 10
     geo_file = "C:\\Users\\m10857074\\GithubRepos\\MFS_Project\\Geometry\\1sphere.csv"
+    save_sys = False
     eps = 0 #1e-5 # Desired level of accuracy
     U0 = lambda x: 1.0 - x[:,2]
 
@@ -215,11 +292,27 @@ def main():
     x_coords, x_faces = icosphere(x_div_freq)     # Get points for boundaries
     centers, radii = geometryReader(geo_file)
 
-    alpha, A, eta = sysBuilder(U0, x_coords, y_coords, centers, radii, eps = eps, verbose = True)
+    # Solve the problem
+    alpha_ds, A_ds, eta_ds = directSolver(U0, x_coords, y_coords, centers, radii, eps = eps, verbose = True)
+    alpha_pc, A_pc, eta_pc = preconSolver(U0, x_coords, y_coords, centers, radii, eps = eps, verbose = True)
 
-    np.savetxt("results\\Alpha.txt", alpha, delimiter = ',')
-    np.savetxt("results\\Precond_A.txt", A, delimiter = ',')
-    np.savetxt("results\\eta.txt", eta, delimiter = ',')
+    # Analyze error between direct and preconditioned solution
+    e_hat = np.abs(alpha_ds-alpha_pc)/np.abs(alpha_ds)
+    total_err = np.linalg.norm(e_hat,2)
+    print(f"Total relative error in weights : {total_err}")
+    fig = plt.figure()
+    plt.rcParams["text.usetex"] = True
+    plt.semilogy(np.arange(0,len(e_hat),1), e_hat, marker='.', linestyle='')
+    plt.xlabel(rf"index i for $\alpha_i$")
+    plt.ylabel(rf"Relative Error")
+    plt.savefig("results//weight_error_plot.png")
+
+    # plot solutions... work in progress
+
+    if save_sys:
+        np.savetxt("results\\Alpha.csv", alpha_pc, delimiter = ',')
+        np.savetxt("results\\Precond_A.csv", A_pc, delimiter = ',')
+        np.savetxt("results\\eta.csv", eta_pc, delimiter = ',')
 
     return 0
 
