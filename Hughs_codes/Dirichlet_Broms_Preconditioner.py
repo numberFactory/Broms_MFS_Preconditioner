@@ -279,7 +279,7 @@ def preconSolver(U0, x_ico_coords, y_ico_coords, centers, radii, delta=0.85, eps
 def main():
     # Control Panel General use
     x_div_freq = 10
-    geo_file = "C:\\Users\\m10857074\\GithubRepos\\MFS_Project\\Geometry\\1sphere.csv"
+    geo_file = "C:\\Users\\hughs\\GitRepos\\MFS_Project\\Geometry\\1sphere.csv"
     save_sys = False
     eps = 0 #1e-5 # Desired level of accuracy
     U0 = lambda x: 1.0 - x[:,2]
