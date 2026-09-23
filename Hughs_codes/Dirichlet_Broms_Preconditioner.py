@@ -246,9 +246,6 @@ def preconSolver(U0, x_ico_coords, y_ico_coords, centers, radii, delta=0.85, eps
     [U,D,V] = np.linalg.svd(S, full_matrices=False)
     keep = D > eps # check to make sure this is what they actually did in the paper
     S_dagger = ((V[keep, :]).T * 1/D[keep]) @ U[:, keep].T
-    S_lowrank = U[:, keep] @ ((V[keep, :]) * 1/D[keep])
-    # Solve from here using GMRES, but it's friday and I don't wanna figure out how to do that
-    A_inv = np.kron(np.eye(P), S_lowrank)
     if verbose:
         print("Preconditioner built.                ", end='\n')
         print("Building Linear System...", end='\r')
@@ -281,11 +278,18 @@ def main():
     x_div_freq = 10
     geo_file = "C:\\Users\\m10857074\\GithubRepos\\MFS_Project\\Geometry\\1sphere.csv"
     save_sys = False
-    eps = 0 #1e-5 # Desired level of accuracy
+    eps = 1e-1 #1e-5 # Desired level of accuracy
     U0 = lambda x: 1.0 - x[:,2]
 
     # Control Panel Expert use
     y_div_freq = x_div_freq -1 # This should be set such that m = 1.2 n
+    plt.rcParams["text.usetex"] = True
+    plt.rcParams["font.size"] = 15
+    plt.rcParams["axes.labelsize"] = 15
+    plt.rcParams["xtick.labelsize"] = 15
+    plt.rcParams["ytick.labelsize"] = 15
+    plt.rcParams["legend.fontsize"] = 12
+    plt.rcParams["lines.linewidth"] = 3.0
 
     # Part 1: Define control volumes, collocation nodes and sources
     y_coords, y_faces = icosphere(y_div_freq)    # Get points for sources
@@ -301,7 +305,6 @@ def main():
     total_err = np.linalg.norm(e_hat,2)
     print(f"Total relative error in weights : {total_err}")
     fig = plt.figure()
-    plt.rcParams["text.usetex"] = True
     plt.semilogy(np.arange(0,len(e_hat),1), e_hat, marker='.', linestyle='')
     plt.xlabel(rf"index i for $\alpha_i$")
     plt.ylabel(rf"Relative Error")
