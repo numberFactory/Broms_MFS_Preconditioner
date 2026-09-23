@@ -136,7 +136,7 @@ def scaleShiftSphere(coords, center, r):
     '''
     return coords*r+center
 
-def directSolver(U0, x_ico_coords, y_ico_coords, centers, radii, delta=0.85, eps = 1e-3, verbose = False):
+def directSolver(U0, x_ico_coords, y_ico_coords, centers, radii, method="gmres", delta=0.85, eps=1e-3, verbose=False):
     '''
     Builds the linear system S(alpha) = eta that represents the MFS approximation to the multi-sphere problem and solves for x.
     Parameters
@@ -187,14 +187,22 @@ def directSolver(U0, x_ico_coords, y_ico_coords, centers, radii, delta=0.85, eps
                 eta[i*m:(i+1)*m] = U0(x_coords) # check this
     if verbose:
         print("Linear System Built.           ", end='\n')
-    #    print("Solving for source weights...", end='\r')
-    counter = gmres_counter()
-    alpha, exit_code = gmres(A.T @ A, A.T @ eta, callback=counter) #placeholder for now.``
-    if verbose:
-        print("Weights solved.              ", end='\n')
-        print(f"Converged in {counter.niter} steps.")
-    if exit_code != 0:
-        print(f"GMRES failed to converge with exit code {exit_code}")
+        print("Solving for source weights...", end='\r')
+    if method == "gmres":
+        counter = gmres_counter()
+        alpha, exit_code = gmres(A.T @ A, A.T @ eta, callback=counter) #placeholder for now.``
+        if verbose and exit_code == 0:
+            print("Weights solved.              ", end='\n')
+            print(f"Converged in {counter.niter} steps.")
+        if exit_code != 0:
+                print(f"GMRES failed to converge with exit code {exit_code}")
+    if method == "OLS":
+        [U,D,V] = np.linalg.svd(A, full_matrices=False)
+        keep = D > eps # check to make sure this is what they actually did in the paper
+        A_dagger = ((V[keep, :]).T * 1/D[keep]) @ U[:, keep].T
+        alpha = A_dagger @ eta
+        if verbose:
+            print("Weights solved.              ", end='\n')
     return alpha, A, eta
 
 def preconSolver(U0, x_ico_coords, y_ico_coords, centers, radii, delta=0.85, eps = 1e-3, verbose = False):
@@ -276,7 +284,7 @@ def preconSolver(U0, x_ico_coords, y_ico_coords, centers, radii, delta=0.85, eps
 def main():
     # Control Panel General use
     x_div_freq = 10
-    geo_file = "C:\\Users\\hughs\\GitRepos\\MFS_Project\\Geometry\\1sphere.csv"
+    geo_file = "C:\\Users\\m10857074\\GithubRepos\\MFS_Project\\Geometry\\1sphere.csv"
     save_sys = False
     eps = 1e-1 #1e-5 # Desired level of accuracy
     U0 = lambda x: 1.0 - x[:,2]
@@ -297,15 +305,20 @@ def main():
     centers, radii = geometryReader(geo_file)
 
     # Solve the problem
+    alpha_ls, A_ls, eta_ls = directSolver(U0, x_coords, y_coords, centers, radii, method = "OLS", eps = eps, verbose = True)
     alpha_ds, A_ds, eta_ds = directSolver(U0, x_coords, y_coords, centers, radii, eps = eps, verbose = True)
     alpha_pc, A_pc, eta_pc = preconSolver(U0, x_coords, y_coords, centers, radii, eps = eps, verbose = True)
 
     # Analyze error between direct and preconditioned solution
-    e_hat = np.abs(alpha_ds-alpha_pc)/np.abs(alpha_ds)
-    total_err = np.linalg.norm(e_hat,2)
-    print(f"Total relative error in weights : {total_err}")
+    e_hat_pc = np.abs(alpha_ls-alpha_pc)/np.abs(alpha_ls)
+    e_hat_ds = np.abs(alpha_ls-alpha_ds)/np.abs(alpha_ls)
+    total_err_pc = np.linalg.norm(e_hat_pc,2)
+    total_err_ds = np.linalg.norm(e_hat_ds,2)
+    print(f"Total relative error in preconditioned weights : {total_err_pc}")
+    print(f"Total relative error in unconditioned weights : {total_err_ds}")
     fig = plt.figure()
-    plt.semilogy(np.arange(0,len(e_hat),1), e_hat, marker='.', linestyle='')
+    plt.semilogy(np.arange(0,len(e_hat_pc),1), e_hat_pc, marker='.', linestyle='', label='')
+    plt.semilogy(np.arange(0,len(e_hat_ds),1), e_hat_ds, marker='.', linestyle='')
     plt.xlabel(rf"index i for $\alpha_i$")
     plt.ylabel(rf"Relative Error")
     plt.savefig("results//weight_error_plot.png")
