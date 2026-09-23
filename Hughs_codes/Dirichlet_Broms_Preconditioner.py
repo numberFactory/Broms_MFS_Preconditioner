@@ -5,6 +5,7 @@ import matplotlib.pyplot as plt
 from numba import njit, prange
 from scipy.sparse.linalg import gmres
 from icosphere import icosphere
+import pyvista as pv
 import sys
 
 class gmres_counter(object):
@@ -280,6 +281,22 @@ def preconSolver(U0, x_ico_coords, y_ico_coords, centers, radii, delta=0.85, eps
     if exit_code != 0:
         print(f"GMRES failed to converge with exit code {exit_code}")
     return alpha, A, eta
+
+def eval_u(x, y_ico_coords, alpha, centers, radii, delta=0.85):
+    u = np.zeros((len(x),))
+    for i in range(len(centers)):
+        y_coords = scaleShiftSphere(y_ico_coords, centers[i,:], delta*radii[i])
+        for j in range(len(x)):
+            for k in range(len(y_coords)):
+                u[j] += G(x[j,:], y_coords[k,:])
+    return u
+
+def visualize_boundary(x,u,faces, colormap = "inferno"):
+    pv_faces = np.hstack([np.full((faces.shape[0], 1), 3, dtype=np.int64), faces.astype(np.int64)]).ravel()
+    mesh = pv.PolyData(x, pv_faces)
+    print(len(u))
+    mesh['u'] = u
+    mesh.plot(scalars = 'u',cmap=colormap, smooth_shading=True)
             
 def main():
     # Control Panel General use
@@ -290,7 +307,8 @@ def main():
     U0 = lambda x: 1.0 - x[:,2]
 
     # Control Panel Expert use
-    y_div_freq = x_div_freq -1 # This should be set such that m = 1.2 n
+    y_div_freq = x_div_freq - 1 # This should be set such that m = 1.2 n
+    u_div_freq = x_div_freq + 1
     plt.rcParams["text.usetex"] = True
     plt.rcParams["font.size"] = 15
     plt.rcParams["axes.labelsize"] = 15
@@ -304,10 +322,15 @@ def main():
     x_coords, x_faces = icosphere(x_div_freq)     # Get points for boundaries
     centers, radii = geometryReader(geo_file)
 
-    # Solve the problem
+    # Solve for the weights
     alpha_ls, A_ls, eta_ls = directSolver(U0, x_coords, y_coords, centers, radii, method = "OLS", eps = eps, verbose = True)
     alpha_ds, A_ds, eta_ds = directSolver(U0, x_coords, y_coords, centers, radii, eps = eps, verbose = True)
     alpha_pc, A_pc, eta_pc = preconSolver(U0, x_coords, y_coords, centers, radii, eps = eps, verbose = True)
+
+    # Solve for u along boundaries
+    u_coords, u_faces = icosphere(u_div_freq)  
+    u_ls = eval_u(u_coords, y_coords, alpha_ls, centers, radii, delta=0.85)
+    u_pc = eval_u(u_coords, y_coords, alpha_pc, centers, radii, delta=0.85)
 
     # Analyze error between direct and preconditioned solution
     e_hat_pc = np.abs(alpha_ls-alpha_pc)/np.abs(alpha_ls)
@@ -317,13 +340,14 @@ def main():
     print(f"Total relative error in preconditioned weights : {total_err_pc}")
     print(f"Total relative error in unconditioned weights : {total_err_ds}")
     fig = plt.figure()
-    plt.semilogy(np.arange(0,len(e_hat_pc),1), e_hat_pc, marker='.', linestyle='', label='')
-    plt.semilogy(np.arange(0,len(e_hat_ds),1), e_hat_ds, marker='.', linestyle='')
+    plt.semilogy(np.arange(0,len(e_hat_pc),1), e_hat_pc, marker='.', linestyle='', label='Brom')
+    plt.semilogy(np.arange(0,len(e_hat_ds),1), e_hat_ds, marker='.', linestyle='', label = rf'$A^\top A$')
     plt.xlabel(rf"index i for $\alpha_i$")
     plt.ylabel(rf"Relative Error")
-    plt.savefig("results//weight_error_plot.png")
+    plt.legend()
+    plt.savefig("results\\weight_error_plot.png")
 
-    # plot solutions... work in progress
+    visualize_boundary(u_coords, u_pc, u_faces)
 
     if save_sys:
         np.savetxt("results\\Alpha.csv", alpha_pc, delimiter = ',')
