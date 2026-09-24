@@ -332,7 +332,6 @@ def main():
 
     # Solve for u along boundaries
     u_ico_coords , u_faces = icosphere(u_div_freq)  
-    u_coords = scaleShiftSphere(u_ico_coords, centers[i,:], radii[i])
     #u_pc = eval_u(u_coords, y_coords, alpha_pc, centers, radii, delta=0.85)
     #u_ls = eval_u(u_coords, y_coords, alpha_ls, centers, radii, delta=0.85)
 
@@ -343,7 +342,7 @@ def main():
     total_err_ds = np.linalg.norm(e_hat_ds,2)
     print(f"Total relative error in preconditioned weights : {total_err_pc}")
     print(f"Total relative error in unconditioned weights : {total_err_ds}")
-    fig1 = plt.figure(1)
+    fig1 = plt.figure()
     plt.semilogy(np.arange(0,len(e_hat_pc),1), e_hat_pc, marker='.', linestyle='', label='Brom')
     plt.semilogy(np.arange(0,len(e_hat_ds),1), e_hat_ds, marker='.', linestyle='', label = rf'$A^\top A$')
     plt.xlabel(rf"index i for $\alpha_i$")
