@@ -36,7 +36,7 @@ def G(x,y):
     Green : float
         Evaluation of green's function at x due to y
     """
-    return (1/4*np.pi)*(1/np.sqrt((x[0]-y[0])**2 + (x[1]-y[1])**2 + (x[2]-y[2])**2 + (x[2]-y[2])**2) - 1/np.sqrt((x[0]-y[0])**2 + (x[1]-y[1])**2 + (x[2]+y[2])**2 + (x[2]+y[2])**2))
+    return (1/(4*np.pi))*(1/np.sqrt((x[0]-y[0])**2 + (x[1]-y[1])**2 + 2*(x[2]-y[2])**2) - 1/np.sqrt((x[0]-y[0])**2 + (x[1]-y[1])**2 + 2*(x[2]+y[2])**2))
 
 @njit(fastmath=True)
 def gradG(x,y):
@@ -58,11 +58,11 @@ def gradG(x,y):
         Evaluation of green's function at x due to y
     """
     grad_G = np.zeros(3)
-    denom_1 = np.sqrt((x[0]-y[0])**2 + (x[1]-y[1])**2 + (x[2]-y[2])**2 + (x[2]-y[2])**2)**3
-    denom_2 = np.sqrt((x[0]-y[0])**2 + (x[1]-y[1])**2 + (x[2]+y[2])**2 + (x[2]+y[2])**2)**3
-    grad_G[0] = (1/4*np.pi)*((-x[0])/denom_1 + x[0]/denom_2)
-    grad_G[1] = (1/4*np.pi)*((-x[1])/denom_1 + x[1]/denom_2)
-    grad_G[2] = (1/4*np.pi)*((-2*x[2]+y[2])/denom_1 + (2*x[2]+y[2])/denom_2)
+    denom_1 = np.sqrt((x[0]-y[0])**2 + (x[1]-y[1])**2 + 2*(x[2]-y[2])**2)**3
+    denom_2 = np.sqrt((x[0]-y[0])**2 + (x[1]-y[1])**2 + 2*(x[2]+y[2])**2)**3
+    grad_G[0] = (1/(4*np.pi))*((-x[0])/denom_1 + x[0]/denom_2)
+    grad_G[1] = (1/(4*np.pi))*((-x[1])/denom_1 + x[1]/denom_2)
+    grad_G[2] = (1/(4*np.pi))*((-2*x[2]+y[2])/denom_1 + (2*x[2]+y[2])/denom_2)
     return grad_G
 
 def geometryReader(filename, verbose = False):
