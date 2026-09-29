@@ -95,6 +95,7 @@ def geometryReader(filename, verbose = False):
     radii = spheres[:,3]
     return centers, radii
 
+@njit(parallel=True)
 def interactionMatrixBuilder(xi,yj):
     '''
     Builds the interaction matrix between the collocation nodes (x) in particle i and source nodes (y) in particle j
@@ -113,7 +114,7 @@ def interactionMatrixBuilder(xi,yj):
     '''
     n, m = xi.shape[0], yj.shape[0]
     S = np.zeros((n,m))
-    for i in range(n):
+    for i in prange(n):
         for j in range(m):
             S[i,j] = G(xi[i,:],yj[j,:])
     return S
@@ -304,7 +305,7 @@ def pv_visualize_boundary(x,u,faces, colormap = "inferno"):
 def main():
     # Control Panel General use
     x_div_freq = 10
-    geo_file = "C:\\Users\\m10857074\\GithubRepos\\MFS_Project\\Geometry\\1sphere.csv"
+    geo_file = "Geometry\\1sphere.csv"
     save_sys = False
     eps = 1e-1 #1e-5 # Desired level of accuracy
     U0 = lambda x: 1.0 - x[:,2]
