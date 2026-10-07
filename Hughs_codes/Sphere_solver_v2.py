@@ -195,15 +195,14 @@ def preconSolver(U0, cluster, eps = 1e-3, verbose = False):
 
     # Work out the preconditioner
     if verbose:
-        print("Building Preconditioner...", end='\r')
-    if verbose:
-        print("Preconditioner built.                ", end='\n')
         print("Building Linear System...", end='\r')
+    S_daggers = []  
     for j in range(P):
         S = interactionMatrixBuilder(cluster.get_collocations(j), cluster.get_sources(j))
         [U,D,V] = np.linalg.svd(S, full_matrices=False)
-        keep = D > eps # check to make sure this is what they actually did in the paper
+        keep = D > eps * D[0] # check to make sure this is what they actually did in the paper
         S_dagger = ((V[keep, :]).T * 1/D[keep]) @ U[:, keep].T
+        S_daggers.append(S_dagger)
         for i in range(P):
             if i == j:
                 eta[i*m:(i+1)*m] = U0(cluster.get_collocations(i))
@@ -216,7 +215,7 @@ def preconSolver(U0, cluster, eps = 1e-3, verbose = False):
         print("Solving for source weights...", end='\r')
     counter = gmres_counter()
     gamma, exit_code = gmres(A, eta, callback=counter) #placeholder for now.``
-    alpha = np.kron(np.eye(P), S_dagger) @ gamma
+    alpha = np.concatenate([S_daggers[j] @ gamma[j*m:(j+1)*m] for j in range(P)])
     if verbose and exit_code == 0 :
         print("Weights solved.              ", end='\n')
         print(f"Converged in {counter.niter} steps.")
@@ -244,16 +243,15 @@ def main():
     geo_file = "Geometry\\1sphere.csv"
     save_sys = False
     eps = 1e-5 #1e-5 # Desired level of accuracy
-    U0 = lambda x: 1.0 - x[:,2]
+    U0 = lambda x: 1 - x[:,2]
 
     # Define Geometry
     sim = SphereCluster(geo_file)
-    sim.build_spheres(x_div_freq, t_freq = t_div_freq)
+    sim.build_spheres(x_div_freq, t_freq = t_div_freq, delta = 0.5)
 
     # Run the Sim to find weights
     alpha_pc, A_pc, eta_pc = preconSolver(U0, sim, eps = eps, verbose = True)
     alpha_ls, A_ls, eta_ls = directSolver(U0, sim, method = "OLS", eps = eps, verbose = True)
-    alpha_ds, A_ds, eta_ds = directSolver(U0, sim, eps = eps, verbose = True)
 
     u_approx = eval_u(sim, alpha_pc)
     u_exact = U0(sim.get_test_coord_array())
@@ -262,7 +260,6 @@ def main():
     pv_visualize_boundary(sim, u_err)
 
     e_hat_pc = np.abs(alpha_ls-alpha_pc)/np.abs(alpha_ls)
-    e_hat_ds = np.abs(alpha_ls-alpha_ds)/np.abs(alpha_ls)
     total_err_pc = np.linalg.norm(e_hat_pc,2)
     total_err_ds = np.linalg.norm(e_hat_ds,2)
     print(f"Total relative error in preconditioned weights : {total_err_pc}")
