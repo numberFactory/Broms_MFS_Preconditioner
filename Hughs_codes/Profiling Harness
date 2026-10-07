@@ -6,6 +6,7 @@ from numba import njit, prange
 from scipy.sparse.linalg import gmres
 import pyvista as pv
 import sys
+import cProfile
 
 class gmres_counter(object):
     # https://stackoverflow.com/questions/33512081/getting-the-number-of-iterations-of-scipys-gmres-iterative-method
@@ -36,8 +37,6 @@ def G(x,y):
     """
     return (1/(4*np.pi))*(1/np.sqrt((x[0]-y[0])**2 + (x[1]-y[1])**2 + 2*(x[2]-y[2])**2) - 1/np.sqrt((x[0]-y[0])**2 + (x[1]-y[1])**2 + 2*(x[2]+y[2])**2))
 
-@njit(fastmath=True)
-def gradG(x,y):
     """
     Gradient of Fundamental solution to a sphere over a dielectric plane in 3D.
     
@@ -237,6 +236,7 @@ def pv_visualize_boundary(cluster, u, colormap="inferno"):
     return mesh
 
 def main():
+    
     # Parameters for simulation
     x_div_freq = 8
     t_div_freq = 11
@@ -253,31 +253,11 @@ def main():
     alpha_pc, A_pc, eta_pc = preconSolver(U0, sim, eps = eps, verbose = True)
     alpha_ls, A_ls, eta_ls = directSolver(U0, sim, method = "OLS", eps = eps, verbose = True)
 
-    u_approx = eval_u(sim, alpha_pc)
-    u_exact = U0(sim.get_test_coord_array())
-    u_err = np.abs(u_approx-u_exact)/np.abs(u_exact)
-
-    pv_visualize_boundary(sim, u_err)
-
-    e_hat_pc = np.abs(alpha_ls-alpha_pc)/np.abs(alpha_ls)
-    total_err_pc = np.linalg.norm(e_hat_pc,2)
-    total_err_ds = np.linalg.norm(e_hat_ds,2)
-    print(f"Total relative error in preconditioned weights : {total_err_pc}")
-    print(f"Total relative error in unconditioned weights : {total_err_ds}")
-    fig1 = plt.figure()
-    plt.semilogy(np.arange(0,len(e_hat_pc),1), e_hat_pc, marker='.', linestyle='', label='Brom')
-    plt.semilogy(np.arange(0,len(e_hat_ds),1), e_hat_ds, marker='.', linestyle='', label = rf'$A^\top A$')
-    plt.xlabel(rf"index i for $\alpha_i$")
-    plt.ylabel(rf"Relative Error")
-    plt.legend()
-    plt.savefig("results\\weight_error_plot.png")
-
-    if save_sys:
-        np.savetxt("results\\Alpha.csv", alpha_pc, delimiter = ',')
-        np.savetxt("results\\Precond_A.csv", A_pc, delimiter = ',')
-        np.savetxt("results\\eta.csv", eta_pc, delimiter = ',')
 
     return 0
 
 if __name__ == '__main__':
-    main()
+    with cProfile.Profile() as pr:
+        main()
+
+    pr.dump_stats("stokes_25.prof")
