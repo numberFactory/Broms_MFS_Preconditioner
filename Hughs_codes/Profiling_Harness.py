@@ -11,12 +11,13 @@ sys.path.append("..")
 from sphereCluster import SphereCluster
 import Sphere_solver as ss
 
-def profiledRun(solver, input_file, output_file, x_div_freq, t_div_freq, offset):
-    with cProfile.Profile() as pr:
-        sim = SphereCluster(input_file)
-        sim.build_spheres(x_div_freq, t_freq = t_div_freq, delta = offset)
-        solver(sim)
-    pr.dump_stats(f"results\\profile_testing\\{sim.get_num_spheres()}_sphere_{output_file}.prof")  
+def profiledRun(solver, input_file, output_file, x_div_freq, t_div_freq, offset, num_trials):
+    for i in range(1,num_trials+1):
+        with cProfile.Profile() as pr:
+            sim = SphereCluster(input_file)
+            sim.build_spheres(x_div_freq, t_freq = t_div_freq, delta = offset)
+            solver(sim)
+        pr.dump_stats(f"results\\profile_testing\\{sim.get_num_spheres()}_sphere_{output_file}_trial_no_{i}.prof")  
 
 def warmUp():
     U0 = lambda x: 1 - x[:,2]
@@ -28,8 +29,9 @@ def warmUp():
 
 def main():
     dir_path = Path("Geometry\\Profiling_tests")
-    x_div_freq = 8
-    t_div_freq = 11
+    x_div_freq = 5
+    t_div_freq = 6
+    num_trials = 20
     geo_file = "Geometry\\1sphere.csv"
     eps = 1e-5 #1e-5 # Desired level of accuracy
     offset = 0.85
@@ -43,8 +45,8 @@ def main():
     for file_path in dir_path.iterdir():
         if file_path.is_file():
             print(f"--- Running test for: {file_path.name} ---")
-            profiledRun(direct, file_path, "direct", x_div_freq, t_div_freq, offset)
-            profiledRun(precon, file_path, "precon", x_div_freq, t_div_freq, offset)
+            profiledRun(direct, file_path, "direct", x_div_freq, t_div_freq, offset, num_trials)
+            profiledRun(precon, file_path, "precon", x_div_freq, t_div_freq, offset, num_trials)
    
 if __name__ == '__main__':
     main()

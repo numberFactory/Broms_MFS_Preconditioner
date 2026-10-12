@@ -126,6 +126,7 @@ def buildLinearSystem(U0, cluster, precon = True, eps = 1e-3, verbose = False):
             print("Linear System Built.           ", end='\n')
     return A, eta 
 
+#Flatten the solver codes together into one "solver" that can apply different methods. Include methods for solving LSQR and LSMR problems (scipy should have this)
 def directSolver(U0, cluster, method="gmres", eps=1e-3, verbose=False):
     '''
     Builds the linear system S(alpha) = eta that represents the MFS approximation to the multi-sphere problem and solves for x.
