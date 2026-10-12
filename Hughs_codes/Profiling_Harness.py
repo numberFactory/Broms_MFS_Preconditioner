@@ -11,34 +11,40 @@ sys.path.append("..")
 from sphereCluster import SphereCluster
 import Sphere_solver as ss
 
+def profiledRun(solver, input_file, output_file, x_div_freq, t_div_freq, offset):
+    with cProfile.Profile() as pr:
+        sim = SphereCluster(input_file)
+        sim.build_spheres(x_div_freq, t_freq = t_div_freq, delta = offset)
+        solver(sim)
+    pr.dump_stats(f"results\\profile_testing\\{sim.get_num_spheres()}_sphere_{output_file}.prof")  
+
+def warmUp():
+    U0 = lambda x: 1 - x[:,2]
+    sim = SphereCluster("Geometry\\warm_up.csv")
+    sim.build_spheres(1, 2)
+    ss.directSolver(U0, sim, method = "OLS", verbose = False)
+    ss.preconSolver(U0, sim, verbose = False)
+    return 0
+
 def main():
     dir_path = Path("Geometry\\Profiling_tests")
     x_div_freq = 8
     t_div_freq = 11
     geo_file = "Geometry\\1sphere.csv"
-    save_sys = False
     eps = 1e-5 #1e-5 # Desired level of accuracy
     offset = 0.85
     U0 = lambda x: 1 - x[:,2]
+    direct = lambda sim : ss.directSolver(U0, sim, method = "OLS", eps = eps, verbose = False)
+    precon = lambda sim : ss.preconSolver(U0, sim, eps = eps, verbose = False)
+
+    warmUp() # get njit compile time out of the way.
     
     # Loop through all items and read only files
     for file_path in dir_path.iterdir():
         if file_path.is_file():
-            # Warm up run
-            sim = SphereCluster(file_path)
-            sim.build_spheres(x_div_freq, t_freq = t_div_freq, delta = offset)
-            alpha_pc, A_pc, eta_pc = ss.preconSolver(U0, sim, eps = eps, verbose = True)
-            alpha_ls, A_ls, eta_ls = ss.directSolver(U0, sim, method = "OLS", eps = eps, verbose = True)            
             print(f"--- Running test for: {file_path.name} ---")
-            for i in range(5):
-                with cProfile.Profile() as pr:
-                    sim = SphereCluster(file_path)
-                    sim.build_spheres(x_div_freq, t_freq = t_div_freq, delta = offset)
-                    alpha_pc, A_pc, eta_pc = ss.preconSolver(U0, sim, eps = eps, verbose = True)
-                    alpha_ls, A_ls, eta_ls = ss.directSolver(U0, sim, method = "OLS", eps = eps, verbose = True)
-                pr.dump_stats(f"results\\profile_testing\\{sim.get_num_spheres()}_sphere_{i}.prof")
-
-
+            profiledRun(direct, file_path, "direct", x_div_freq, t_div_freq, offset)
+            profiledRun(precon, file_path, "precon", x_div_freq, t_div_freq, offset)
    
 if __name__ == '__main__':
     main()

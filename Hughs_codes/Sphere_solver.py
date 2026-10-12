@@ -87,6 +87,45 @@ def interactionMatrixBuilder(xi,yj):
             S[i,j] = G(xi[i,:],yj[j,:])
     return S
 
+def buildLinearSystem(U0, cluster, precon = True, eps = 1e-3, verbose = False):
+    P = cluster.get_num_spheres()
+    m, n = cluster.get_collocations(0).shape[0], cluster.get_sources(0).shape[0]
+    if precon:
+        A = np.eye(P*m)
+        eta = np.zeros((P*m,))
+        if verbose:
+            print("Building Linear System...", end='\r')
+        S_daggers = []  
+        for j in range(P):
+            S = interactionMatrixBuilder(cluster.get_collocations(j), cluster.get_sources(j))
+            [U,D,V] = np.linalg.svd(S, full_matrices=False)
+            keep = D > eps * D[0] # check to make sure this is what they actually did in the paper
+            S_dagger = ((V[keep, :]).T * 1/D[keep]) @ U[:, keep].T
+            S_daggers.append(S_dagger)
+            for i in range(P):
+                if i == j:
+                    eta[i*m:(i+1)*m] = U0(cluster.get_collocations(i))
+                    continue
+                A[i*m:(i+1)*m,j*m:(j+1)*m] =  interactionMatrixBuilder(cluster.get_collocations(i), cluster.get_sources(j)) @ S_dagger
+        if verbose:
+            print("Linear System Built.           ", end='\n')
+        return A, eta, S_daggers
+    else:
+        P = cluster.get_num_spheres()
+        m, n = cluster.get_collocations(0).shape[0], cluster.get_sources(0).shape[0]
+        A = np.zeros((P*m,P*n))
+        eta = np.zeros((P*m,))
+        if verbose:
+            print("Building Linear System...", end='\r')
+        for i in range(P):
+            for j in range(P):
+                A[i*m:(i+1)*m,j*n:(j+1)*n] =  interactionMatrixBuilder(cluster.get_collocations(i), cluster.get_sources(j))
+                if i == j:
+                    eta[i*m:(i+1)*m] = U0(cluster.get_collocations(i)) # check this
+        if verbose:
+            print("Linear System Built.           ", end='\n')
+    return A, eta 
+
 def directSolver(U0, cluster, method="gmres", eps=1e-3, verbose=False):
     '''
     Builds the linear system S(alpha) = eta that represents the MFS approximation to the multi-sphere problem and solves for x.
@@ -124,17 +163,8 @@ def directSolver(U0, cluster, method="gmres", eps=1e-3, verbose=False):
     '''
     P = cluster.get_num_spheres()
     m, n = cluster.get_collocations(0).shape[0], cluster.get_sources(0).shape[0]
-    A = np.zeros((P*m,P*n))
-    eta = np.zeros((P*m,))
+    A, eta = buildLinearSystem(U0, cluster, precon = False, eps = 1e-3, verbose = False)
     if verbose:
-        print("Building Linear System...", end='\r')
-    for i in range(P):
-        for j in range(P):
-            A[i*m:(i+1)*m,j*n:(j+1)*n] =  interactionMatrixBuilder(cluster.get_collocations(i), cluster.get_sources(j))
-            if i == j:
-                eta[i*m:(i+1)*m] = U0(cluster.get_collocations(i)) # check this
-    if verbose:
-        print("Linear System Built.           ", end='\n')
         print("Solving for source weights...", end='\r')
     if method == "gmres":
         counter = gmres_counter(verbose)
@@ -190,28 +220,8 @@ def preconSolver(U0, cluster, eps = 1e-3, verbose = False):
     '''
     P = cluster.get_num_spheres()
     m, n = cluster.get_collocations(0).shape[0], cluster.get_sources(0).shape[0]
-    A = np.eye(P*m)
-    eta = np.zeros((P*m,))
-
-    # Work out the preconditioner
+    A, eta, S_daggers = buildLinearSystem(U0, cluster, precon = True, eps = 1e-3, verbose = False)
     if verbose:
-        print("Building Linear System...", end='\r')
-    S_daggers = []  
-    for j in range(P):
-        S = interactionMatrixBuilder(cluster.get_collocations(j), cluster.get_sources(j))
-        [U,D,V] = np.linalg.svd(S, full_matrices=False)
-        keep = D > eps * D[0] # check to make sure this is what they actually did in the paper
-        S_dagger = ((V[keep, :]).T * 1/D[keep]) @ U[:, keep].T
-        S_daggers.append(S_dagger)
-        for i in range(P):
-            if i == j:
-                eta[i*m:(i+1)*m] = U0(cluster.get_collocations(i))
-                continue
-            A[i*m:(i+1)*m,j*m:(j+1)*m] =  interactionMatrixBuilder(cluster.get_collocations(i), cluster.get_sources(j)) @ S_dagger
-            # Missing code to build RHS, see line 231 in MFS_Laplace_E_field for how brennan implemented it.
-    # Still need to apply the preconditioner to the Rhs (and GMRES this thang)
-    if verbose:
-        print("Linear System Built.           ", end='\n')
         print("Solving for source weights...", end='\r')
     counter = gmres_counter(verbose)
     gamma, exit_code = gmres(A, eta, callback=counter) #placeholder for now.``
@@ -244,7 +254,7 @@ def main():
     save_sys = False
     eps = 1e-5 #1e-5 # Desired level of accuracy
     offset = 0.85
-    U0 = lambda x: 1 - x[:,2]
+    U0 = lambda x: -1.0 * x[:,2]
 
     # Define Geometry
     sim = SphereCluster(geo_file)
