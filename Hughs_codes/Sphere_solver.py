@@ -3,7 +3,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 import matplotlib.cm as cm
 from numba import njit, prange
-from scipy.sparse.linalg import gmres
+from scipy.sparse.linalg import gmres, lsqr, lsmr
 import pyvista as pv
 import sys
 
@@ -125,6 +125,39 @@ def buildLinearSystem(U0, cluster, precon = True, eps = 1e-3, verbose = False):
         if verbose:
             print("Linear System Built.           ", end='\n')
     return A, eta 
+
+def solveForWeights(A, eta, method = "MGLS", eps =1e-3, verbose=False):
+    if verbose:
+            print("Solving for source weights...", end='\r')
+    match method:
+        case "SVD":
+            [U,D,V] = np.linalg.svd(A, full_matrices=False)
+            keep = D > eps # check to make sure this is what they actually did in the paper
+            A_dagger = ((V[keep, :]).T * 1/D[keep]) @ U[:, keep].T
+            alpha = A_dagger @ eta
+        case "GMRES_MAT":
+            if A.shape[0] == A.shape[1]:
+                counter = gmres_counter(verbose)
+                alpha, exit_code = gmres(A.T @ A, A.T @ eta, callback=counter)
+            else:
+                counter = gmres_counter(verbose)
+                alpha, exit_code = gmres(A, eta, callback=counter)
+        case "LSQR":
+            #https://docs.scipy.org/doc/scipy/reference/generated/scipy.sparse.linalg.lsqr.html
+            sol = lsqr(A, eta, show = verbose)
+            alpha = sol.x
+        case "LSMR":
+            #https://docs.scipy.org/doc/scipy/reference/generated/scipy.sparse.linalg.lsmr.html
+            sol = lsmr(A, eta, show = verbose)
+            alpha = sol.x
+        case _:
+            if A.shape[0] == A.shape[1]:
+                alpha = np.linalg.inv(A) @ eta
+            else:
+                alpha = np.linalg(A.T @ A) @ A.T @ eta
+    if verbose:
+        print("Weights solved.              ", end='\n')
+    return alpha
 
 #Flatten the solver codes together into one "solver" that can apply different methods. Include methods for solving LSQR and LSMR problems (scipy should have this)
 def directSolver(U0, cluster, method="gmres", eps=1e-3, verbose=False):
