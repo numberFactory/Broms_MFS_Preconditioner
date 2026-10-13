@@ -88,6 +88,17 @@ def interactionMatrixBuilder(xi,yj):
     return S
 
 def buildLinearSystem(U0, cluster, precon = True, eps = 1e-3, verbose = False):
+    '''
+    Constructs linear system used to solve MFS solution to dielectric spheres.
+
+    Parameters
+    ----------
+    
+
+    Returns
+    -------
+ 
+    '''
     P = cluster.get_num_spheres()
     m, n = cluster.get_collocations(0).shape[0], cluster.get_sources(0).shape[0]
     S_daggers = []  
@@ -130,6 +141,17 @@ def buildLinearSystem(U0, cluster, precon = True, eps = 1e-3, verbose = False):
     }
 
 def solveForWeights(A, eta, method = "MGLS", eps =1e-3, verbose=False):
+    '''
+    Constructs linear system used to solve MFS solution to dielectric spheres.
+
+    Parameters
+    ----------
+    
+
+    Returns
+    -------
+ 
+    '''
     if verbose:
             print("Solving for source weights...", end='\r')
     match method:
@@ -162,14 +184,14 @@ def solveForWeights(A, eta, method = "MGLS", eps =1e-3, verbose=False):
             alpha = sol[0]
             if verbose:
                 print("Weights solved.              ", end='\n')
-            print(f"LSQR converged in {sol[2]} steps")
+                print(f"LSQR converged in {sol[2]} steps")
         case "LSMR":
             #https://docs.scipy.org/doc/scipy/reference/generated/scipy.sparse.linalg.lsmr.html
             sol = lsmr(A, eta, show = verbose)
             alpha = sol[0]
             if verbose:
                 print("Weights solved.              ", end='\n')
-            print(f"LSMR converged in {sol[2]} steps")
+                print(f"LSMR converged in {sol[2]} steps")
         case _:
             if A.shape[0] == A.shape[1]:
                 alpha = np.linalg.inv(A) @ eta
@@ -180,6 +202,17 @@ def solveForWeights(A, eta, method = "MGLS", eps =1e-3, verbose=False):
     return alpha
 
 def mfsSolver(geo_file, delta, eps, U0, precon, method, x_div, y_div=None, t_div=None, verbose=False):
+    '''
+    Constructs linear system used to solve MFS solution to dielectric spheres.
+
+    Parameters
+    ----------
+    
+
+    Returns
+    -------
+ 
+    '''
     if y_div is None:
         y_div = x_div - 1
     if t_div is None:
@@ -203,15 +236,48 @@ def mfsSolver(geo_file, delta, eps, U0, precon, method, x_div, y_div=None, t_div
     }
 
 def backoutWeights(gamma, S_daggers):
+    '''
+    Constructs linear system used to solve MFS solution to dielectric spheres.
+
+    Parameters
+    ----------
+    
+
+    Returns
+    -------
+ 
+    '''
     m = S_daggers[0].shape[1]
     return np.concatenate([S_daggers[j] @ gamma[j*m:(j+1)*m] for j in range(len(S_daggers))])
 
 def eval_u(cluster, alpha):
+    '''
+    Constructs linear system used to solve MFS solution to dielectric spheres.
+
+    Parameters
+    ----------
+    
+
+    Returns
+    -------
+ 
+    '''
     x = cluster.get_test_coord_array()
     y = np.concatenate([cluster.get_sources(i) for i in range(cluster.get_num_spheres())])
     return interactionMatrixBuilder(x, y) @ alpha
 
 def pv_visualize_boundary(cluster, u, colormap="inferno"):
+    '''
+    Constructs linear system used to solve MFS solution to dielectric spheres.
+
+    Parameters
+    ----------
+    
+
+    Returns
+    -------
+ 
+    '''
     faces = cluster.get_face_array().astype(np.int64)
     pv_faces = np.hstack([np.full((faces.shape[0], 1), 3, dtype=np.int64), faces]).ravel()
     mesh = pv.PolyData(cluster.get_test_coord_array(), pv_faces)

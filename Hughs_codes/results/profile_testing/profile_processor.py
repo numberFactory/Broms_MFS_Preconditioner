@@ -1,17 +1,19 @@
 """
-Visualize cProfile results for the MFS sphere-cluster solver (direct vs. preconditioned),
-averaging across repeated trials.
+Visualize cProfile results for the MFS sphere-cluster solver, comparing any number of
+solver variants (direct, precon, LSQR, LSMR, ...) and averaging across repeated trials.
 
 Expected file names (in PROF_DIR):
-    <N>_sphere_<direct|precon>_trial_no_<T>.prof     e.g. 5_sphere_precon_trial_no_3.prof
-Files without a trial suffix (e.g. 5_sphere_precon.prof) are treated as a single trial.
+    <N>_sphere_<method>_trial_no_<T>.prof     e.g. 5_sphere_LSMR_trial_no_3.prof
+<method> can be any single word (direct, precon, LSQR, LSMR, ...); new methods are picked up
+automatically. Files without a trial suffix are treated as a single trial.
 
 For each (N, method) scenario every trial is loaded, and the plots show the mean across
 trials, with error bars (min-max by default, or +/- 1 std with --err std).
 
 Produces (saved to OUT_DIR and optionally shown):
   1. runtime_scaling.png          - mean total runtime vs. number of spheres (log-y) + speedup
-  2. time_breakdown.png           - mean exclusive time by category, per N
+                                    relative to the baseline method (default: direct)
+  2. time_breakdown.png           - mean exclusive time by category, per N, one panel per method
   3. time_breakdown_percent.png   - same, as % of total
   4. top_functions.png            - top-K functions by mean exclusive time for the largest N
   5. summary.csv                  - per-scenario mean / std / min / max
@@ -21,10 +23,12 @@ Usage:
     python visualize_profiles.py path/to/profs
     python visualize_profiles.py path/to/profs --show
     python visualize_profiles.py path/to/profs --err std
+    python visualize_profiles.py path/to/profs --baseline LSQR
     python visualize_profiles.py path/to/profs --drop-first-trial   # discard warm-up/JIT run
 """
 
 import argparse
+import math
 import re
 import pstats
 from pathlib import Path
@@ -37,7 +41,13 @@ PROF_DIR = Path(".")
 OUT_DIR = Path("profile_plots")
 TOP_K = 8
 
-FILE_PAT = re.compile(r"(\d+)_sphere_(direct|precon)(?:_trial_no_(\d+))?\.prof$")
+FILE_PAT = re.compile(r"(\d+)_sphere_([A-Za-z0-9]+)(?:_trial_no_(\d+))?\.prof$")
+
+# Display order / colors for known methods; unknown methods are appended after these
+# (alphabetically) and get colors from the default cycle.
+METHOD_ORDER = ["direct", "LSQR", "LSMR", "precon"]
+_KNOWN_COLORS = {"direct": "tab:red", "LSQR": "tab:orange",
+                 "LSMR": "tab:green", "precon": "tab:blue"}
 
 # ---------------------------------------------------------------------------
 # Categorise functions. Each rule is (label, predicate(filename, funcname)).
@@ -47,7 +57,7 @@ FILE_PAT = re.compile(r"(\d+)_sphere_(direct|precon)(?:_trial_no_(\d+))?\.prof$"
 CATEGORIES = [
     ("SVD (numpy.linalg)",
      lambda f, fn: "linalg" in f and fn == "svd"),
-    ("GMRES + matvecs",
+    ("Iterative solver + matvecs",          # gmres / lsqr / lsmr and their LinearOperator calls
      lambda f, fn: "scipy" in f and ("sparse" in f or "linalg" in f)),
     ("buildLinearSystem (own)",
      lambda f, fn: fn == "buildLinearSystem"),
@@ -55,12 +65,11 @@ CATEGORIES = [
      lambda f, fn: "sphereCluster" in f or "icosphere" in f
                    or fn in ("loadtxt", "_read", "open", "geometryReader")),
     ("Solver driver (own)",
-     lambda f, fn: fn in ("directSolver", "preconSolver")),
+     lambda f, fn: fn in ("directSolver", "preconSolver", "mfsSolver", "solveForWeights")),
 ]
 OTHER = "Other"
 CAT_ORDER = [c[0] for c in CATEGORIES] + [OTHER]
 CAT_COLORS = dict(zip(CAT_ORDER, plt.cm.Set2(np.linspace(0, 1, len(CAT_ORDER)))))
-METHOD_COLORS = {"direct": "tab:red", "precon": "tab:blue"}
 
 
 def categorize(filename, funcname):
@@ -68,6 +77,25 @@ def categorize(filename, funcname):
         if pred(filename, funcname):
             return label
     return OTHER
+
+
+def order_methods(methods):
+    methods = set(methods)
+    known = [m for m in METHOD_ORDER if m in methods]
+    extra = sorted(methods - set(known))
+    return known + extra
+
+
+def method_colors(methods):
+    cycle = plt.cm.tab10.colors
+    colors, i = {}, 0
+    for m in methods:
+        if m in _KNOWN_COLORS:
+            colors[m] = _KNOWN_COLORS[m]
+        else:
+            colors[m] = cycle[(4 + i) % len(cycle)]
+            i += 1
+    return colors
 
 
 def short_name(key):
@@ -99,7 +127,7 @@ def find_profiles(prof_dir, drop_first=False):
         trial = int(m.group(3)) if m.group(3) is not None else 0
         found.setdefault((n, method), []).append((trial, p))
     if not found:
-        raise SystemExit(f"No <N>_sphere_<direct|precon>[_trial_no_<T>].prof files in {prof_dir}")
+        raise SystemExit(f"No <N>_sphere_<method>[_trial_no_<T>].prof files in {prof_dir}")
     for k in found:
         found[k].sort()
         if drop_first and len(found[k]) > 1:
@@ -135,48 +163,64 @@ def build_tables(found):
         g["ncalls"] /= k
         profiles[(n, method)] = g
 
-    trials = pd.DataFrame(trial_rows).sort_values(["method", "n", "trial"])
+    trials = pd.DataFrame(trial_rows)
 
-    agg = {"total": ["mean", "std", "min", "max"], "matvecs": "mean"}
-    agg.update({c: "mean" for c in CAT_ORDER})
-    summary = trials.groupby(["method", "n"]).agg(agg)
-    summary.columns = ["_".join(c) if c[1] not in ("mean",) or c[0] == "total" else c[0]
-                       for c in summary.columns]
-    summary = summary.rename(columns={"total_mean": "total"})
-    summary["n_trials"] = trials.groupby(["method", "n"]).size()
-    summary["total_std"] = summary["total_std"].fillna(0.0)
-    return profiles, trials, summary.reset_index()
+    grp = trials.groupby(["method", "n"])
+    summary = pd.DataFrame({
+        "total": grp["total"].mean(),
+        "total_std": grp["total"].std(ddof=1).fillna(0.0),
+        "total_min": grp["total"].min(),
+        "total_max": grp["total"].max(),
+        "matvecs": grp["matvecs"].mean(),
+        "n_trials": grp.size(),
+    })
+    for c in CAT_ORDER:
+        summary[c] = grp[c].mean()
+    summary = summary.reset_index()
+
+    # consistent method ordering in every table
+    order = {m: i for i, m in enumerate(order_methods(trials.method.unique()))}
+    for df in (trials, summary):
+        df["_o"] = df.method.map(order)
+    trials = trials.sort_values(["_o", "n", "trial"]).drop(columns="_o")
+    summary = summary.sort_values(["_o", "n"]).drop(columns="_o").reset_index(drop=True)
+    return profiles, trials, summary
 
 
-def err_bars(summary_method, kind):
-    """Return asymmetric yerr (2 x len) for the totals."""
-    mean = summary_method["total"].values
+def err_bars(s, kind):
+    """Return asymmetric yerr (2 x len) for the totals of one method's summary rows."""
+    mean = s["total"].values
     if kind == "std":
-        s = summary_method["total_std"].values
-        return np.vstack([s, s])
-    lo = mean - summary_method["total_min"].values
-    hi = summary_method["total_max"].values - mean
+        sd = s["total_std"].values
+        return np.vstack([sd, sd])
+    lo = mean - s["total_min"].values
+    hi = s["total_max"].values - mean
     return np.clip(np.vstack([lo, hi]), 0, None)   # guard against float round-off
+
+
+def panel_grid(n_panels, ncols=2, w=6.5, h=4.8):
+    ncols = min(ncols, n_panels)
+    nrows = math.ceil(n_panels / ncols)
+    fig, axes = plt.subplots(nrows, ncols, figsize=(w * ncols, h * nrows), squeeze=False)
+    flat = list(axes.ravel())
+    for ax in flat[n_panels:]:
+        ax.set_visible(False)
+    return fig, flat[:n_panels]
 
 
 # ---------------------------------------------------------------------------
 # Plots
 # ---------------------------------------------------------------------------
-def plot_scaling(summary, trials, out, err_kind):
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.5, 4.8))
+def plot_scaling(summary, trials, methods, colors, baseline, out, err_kind):
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.5, 5))
 
-    for method in ("direct", "precon"):
+    for method in methods:
         s = summary[summary.method == method].sort_values("n")
-        if s.empty:
-            continue
-        c = METHOD_COLORS[method]
+        c = colors[method]
         t = trials[trials.method == method]
         ax1.scatter(t.n, t.total, color=c, alpha=0.25, s=18, zorder=2)   # individual trials
         ax1.errorbar(s.n, s.total, yerr=err_bars(s, err_kind), fmt="o-", color=c, lw=2,
-                     capsize=4, label=f"{method} (mean)", zorder=3)
-        for x, y in zip(s.n, s.total):
-            ax1.annotate(f"{y:.2f}s", (x, y), textcoords="offset points",
-                         xytext=(0, 9), ha="center", fontsize=8)
+                     capsize=4, label=method, zorder=3)
     ax1.set_yscale("log")
     ax1.set_xlabel("Number of spheres")
     ax1.set_ylabel("Total runtime (s, log scale)")
@@ -184,25 +228,41 @@ def plot_scaling(summary, trials, out, err_kind):
     ax1.set_title(f"Mean runtime vs. cluster size (bars: {lbl}; dots: trials)")
     ax1.grid(alpha=0.3, which="both")
     ax1.legend()
+    ns_all = sorted(summary.n.unique())
+    ax1.set_xticks(ns_all)
 
-    d = summary[summary.method == "direct"].set_index("n")
-    p = summary[summary.method == "precon"].set_index("n")
-    common = d.index.intersection(p.index).sort_values()
-    if len(common):
-        speedup = d.loc[common, "total"] / p.loc[common, "total"]
-        # propagate relative std of the two means to the ratio
-        rel = np.sqrt((d.loc[common, "total_std"] / d.loc[common, "total"]) ** 2 +
-                      (p.loc[common, "total_std"] / p.loc[common, "total"]) ** 2)
-        yerr = speedup * rel if err_kind == "std" else None
-        bars = ax2.bar([str(n) for n in common], speedup.values, color="tab:green",
-                       alpha=0.8, yerr=yerr, capsize=4)
-        for b, v in zip(bars, speedup.values):
-            ax2.text(b.get_x() + b.get_width() / 2, v, f"{v:.1f}x", ha="center", va="bottom")
-    ax2.axhline(1, color="k", lw=0.8, ls="--")
+    # Speedup relative to baseline, grouped bars
+    others = [m for m in methods if m != baseline]
+    if baseline in methods and others:
+        b = summary[summary.method == baseline].set_index("n")
+        width = 0.8 / len(others)
+        for j, m in enumerate(others):
+            s = summary[summary.method == m].set_index("n")
+            common = b.index.intersection(s.index).sort_values()
+            if not len(common):
+                continue
+            sp = b.loc[common, "total"] / s.loc[common, "total"]
+            rel = np.sqrt((b.loc[common, "total_std"] / b.loc[common, "total"]) ** 2 +
+                          (s.loc[common, "total_std"] / s.loc[common, "total"]) ** 2)
+            yerr = (sp * rel).values if err_kind == "std" else None
+            xs = np.array([ns_all.index(n) for n in common]) - 0.4 + width * (j + 0.5)
+            bars = ax2.bar(xs, sp.values, width=width * 0.95, color=colors[m],
+                           alpha=0.85, label=m, yerr=yerr, capsize=3)
+            for bar, v in zip(bars, sp.values):
+                ax2.text(bar.get_x() + bar.get_width() / 2, v, f"{v:.1f}x",
+                         ha="center", va="bottom", fontsize=8)
+        ax2.axhline(1, color="k", lw=0.8, ls="--")
+        ax2.set_xticks(range(len(ns_all)))
+        ax2.set_xticklabels([str(n) for n in ns_all])
+        ax2.set_ylabel(f"Speedup vs. {baseline} (mean time ratio)")
+        ax2.set_title(f"Speedup relative to {baseline}")
+        ax2.legend()
+        ax2.grid(alpha=0.3, axis="y")
+    else:
+        ax2.text(0.5, 0.5, f"baseline '{baseline}' not found\nor no other methods",
+                 ha="center", va="center", transform=ax2.transAxes)
+        ax2.set_axis_off()
     ax2.set_xlabel("Number of spheres")
-    ax2.set_ylabel("Speedup (mean direct / mean precon)")
-    ax2.set_title("Preconditioned speedup")
-    ax2.grid(alpha=0.3, axis="y")
 
     fig.tight_layout()
     fig.savefig(out, dpi=200)
@@ -223,16 +283,13 @@ def _stacked(ax, s, ns, percent):
         bottom += vals
 
 
-def plot_breakdown(summary, out):
+def plot_breakdown(summary, methods, out):
     ns = sorted(summary.n.unique())
     figs = []
     for percent, fname in ((False, out), (True, Path(out).with_name("time_breakdown_percent.png"))):
-        fig, axes = plt.subplots(1, 2, figsize=(13, 5))
-        for ax, method in zip(axes, ("direct", "precon")):
+        fig, axes = panel_grid(len(methods))
+        for ax, method in zip(axes, methods):
             s = summary[summary.method == method]
-            if s.empty:
-                ax.set_visible(False)
-                continue
             _stacked(ax, s, ns, percent)
             ntr = int(s.n_trials.max())
             ax.set_title(f"{method}: mean {'share of runtime' if percent else 'exclusive time'}"
@@ -242,22 +299,20 @@ def plot_breakdown(summary, out):
             if percent:
                 ax.set_ylim(0, 100)
             ax.grid(alpha=0.3, axis="y")
-            ax.legend(fontsize=8, loc="lower left" if percent else "best")
+            ax.legend(fontsize=7, loc="lower left" if percent else "best")
         fig.tight_layout()
         fig.savefig(fname, dpi=200)
         figs.append(fig)
     return figs
 
 
-def plot_top_functions(profiles, n, out, k=TOP_K):
-    fig, axes = plt.subplots(1, 2, figsize=(13, 4.8))
-    for ax, method in zip(axes, ("direct", "precon")):
-        df = profiles.get((n, method))
-        if df is None:
-            ax.set_visible(False)
-            continue
+def plot_top_functions(profiles, n, methods, colors, out, k=TOP_K):
+    present = [m for m in methods if (n, m) in profiles]
+    fig, axes = panel_grid(len(present), h=4.6)
+    for ax, method in zip(axes, present):
+        df = profiles[(n, method)]
         top = df.sort_values("tottime", ascending=False).head(k).iloc[::-1]
-        ax.barh(top["name"], top["tottime"], color=METHOD_COLORS[method])
+        ax.barh(top["name"], top["tottime"], color=colors[method])
         ax.set_title(f"{method}, N={n}: top {k} by mean exclusive time")
         ax.set_xlabel("mean tottime (s)")
         ax.grid(alpha=0.3, axis="x")
@@ -273,6 +328,8 @@ def main():
     ap.add_argument("--show", action="store_true", help="open plot windows")
     ap.add_argument("--err", choices=["minmax", "std"], default="minmax",
                     help="error bars: min-max across trials (default) or +/-1 std")
+    ap.add_argument("--baseline", default="direct",
+                    help="method that speedups are measured against (default: direct)")
     ap.add_argument("--drop-first-trial", action="store_true",
                     help="discard the lowest-numbered trial of each scenario (warm-up / JIT)")
     args = ap.parse_args()
@@ -282,6 +339,8 @@ def main():
 
     found = find_profiles(args.prof_dir, drop_first=args.drop_first_trial)
     profiles, trials, summary = build_tables(found)
+    methods = order_methods(summary.method.unique())
+    colors = method_colors(methods)
 
     summary.to_csv(out / "summary.csv", index=False)
     trials.to_csv(out / "trials.csv", index=False)
@@ -289,9 +348,10 @@ def main():
         print(summary[["method", "n", "n_trials", "total", "total_std", "total_min",
                        "total_max", "matvecs"]].to_string(index=False))
 
-    plot_scaling(summary, trials, out / "runtime_scaling.png", args.err)
-    plot_breakdown(summary, out / "time_breakdown.png")
-    plot_top_functions(profiles, max(summary.n), out / "top_functions.png")
+    plot_scaling(summary, trials, methods, colors, args.baseline,
+                 out / "runtime_scaling.png", args.err)
+    plot_breakdown(summary, methods, out / "time_breakdown.png")
+    plot_top_functions(profiles, max(summary.n), methods, colors, out / "top_functions.png")
     print(f"\nSaved figures + CSVs to {out.resolve()}")
 
     if args.show:

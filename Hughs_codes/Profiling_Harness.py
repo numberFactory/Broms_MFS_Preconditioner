@@ -11,18 +11,19 @@ sys.path.append("..")
 from sphereCluster import SphereCluster
 import Sphere_solver as ss
 
-def profiledRun(solver, input_file, output_file, x_div_freq, t_div_freq, offset, num_trials):
+def profiledRun(solver, input_file, output_file, num_trials):
     for i in range(1,num_trials+1):
         with cProfile.Profile() as pr:
-            solver(input_file)
+            results = solver(input_file)
+            sim = results["cluster"]
         pr.dump_stats(f"results\\profile_testing\\{sim.get_num_spheres()}_sphere_{output_file}_trial_no_{i}.prof")  
 
 def warmUp():
     U0 = lambda x: 1 - x[:,2]
-    sim = SphereCluster("Geometry\\warm_up.csv")
-    sim.build_spheres(1, 2)
-    ss.directSolver(U0, sim, method = "OLS", verbose = False)
-    ss.preconSolver(U0, sim, verbose = False)
+    ss.mfsSolver("Geometry\\warm_up.csv", 0.85, 1e-3, U0, True, "GMRES", 1, 2, verbose=False)
+    ss.mfsSolver("Geometry\\warm_up.csv", 0.85, 1e-3, U0, False, "SVD", 1, 2, verbose=False)
+    ss.mfsSolver("Geometry\\warm_up.csv", 0.85, 1e-3, U0, False, "LSQR", 1, 2, verbose=False)
+    ss.mfsSolver("Geometry\\warm_up.csv", 0.85, 1e-3, U0, False, "LSMR", 1, 2, verbose=False)
     return 0
 
 def main():
@@ -45,10 +46,10 @@ def main():
     for file_path in dir_path.iterdir():
         if file_path.is_file():
             print(f"--- Running test for: {file_path.name} ---")
-            profiledRun(direct, file_path, "direct", x_div_freq, t_div_freq, offset, num_trials)
-            profiledRun(precon, file_path, "precon", x_div_freq, t_div_freq, offset, num_trials)
-            profiledRun(LSQR, file_path, "LSQR", x_div_freq, t_div_freq, offset, num_trials)
-            profiledRun(LSMR, file_path, "LSMR", x_div_freq, t_div_freq, offset, num_trials)
+            profiledRun(direct, file_path, "direct", num_trials)
+            profiledRun(precon, file_path, "precon", num_trials)
+            profiledRun(LSQR, file_path, "LSQR", num_trials)
+            profiledRun(LSMR, file_path, "LSMR", num_trials)
    
 if __name__ == '__main__':
     main()
