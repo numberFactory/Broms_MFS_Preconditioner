@@ -14,9 +14,7 @@ import Sphere_solver as ss
 def profiledRun(solver, input_file, output_file, x_div_freq, t_div_freq, offset, num_trials):
     for i in range(1,num_trials+1):
         with cProfile.Profile() as pr:
-            sim = SphereCluster(input_file)
-            sim.build_spheres(x_div_freq, t_freq = t_div_freq, delta = offset)
-            solver(sim)
+            solver(input_file)
         pr.dump_stats(f"results\\profile_testing\\{sim.get_num_spheres()}_sphere_{output_file}_trial_no_{i}.prof")  
 
 def warmUp():
@@ -31,13 +29,15 @@ def main():
     dir_path = Path("Geometry\\Profiling_tests")
     x_div_freq = 5
     t_div_freq = 6
-    num_trials = 20
+    num_trials = 10
     geo_file = "Geometry\\1sphere.csv"
     eps = 1e-5 #1e-5 # Desired level of accuracy
     offset = 0.85
     U0 = lambda x: 1 - x[:,2]
-    direct = lambda sim : ss.directSolver(U0, sim, method = "OLS", eps = eps, verbose = False)
-    precon = lambda sim : ss.preconSolver(U0, sim, eps = eps, verbose = False)
+    precon = lambda file : ss.mfsSolver(file, offset, eps, U0, True, "GMRES", x_div_freq, t_div=t_div_freq, verbose=False)
+    direct = lambda file : ss.mfsSolver(file, offset, eps, U0, False, "SVD", x_div_freq, t_div=t_div_freq, verbose=False)
+    LSQR = lambda file : ss.mfsSolver(file, offset, eps, U0, False, "LSQR", x_div_freq, t_div=t_div_freq, verbose=False)
+    LSMR = lambda file : ss.mfsSolver(file, offset, eps, U0, False, "LSMR", x_div_freq, t_div=t_div_freq, verbose=False)
 
     warmUp() # get njit compile time out of the way.
     
@@ -47,6 +47,8 @@ def main():
             print(f"--- Running test for: {file_path.name} ---")
             profiledRun(direct, file_path, "direct", x_div_freq, t_div_freq, offset, num_trials)
             profiledRun(precon, file_path, "precon", x_div_freq, t_div_freq, offset, num_trials)
+            profiledRun(LSQR, file_path, "LSQR", x_div_freq, t_div_freq, offset, num_trials)
+            profiledRun(LSMR, file_path, "LSMR", x_div_freq, t_div_freq, offset, num_trials)
    
 if __name__ == '__main__':
     main()

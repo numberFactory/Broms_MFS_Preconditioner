@@ -90,12 +90,12 @@ def interactionMatrixBuilder(xi,yj):
 def buildLinearSystem(U0, cluster, precon = True, eps = 1e-3, verbose = False):
     P = cluster.get_num_spheres()
     m, n = cluster.get_collocations(0).shape[0], cluster.get_sources(0).shape[0]
+    S_daggers = []  
     if precon:
         A = np.eye(P*m)
         eta = np.zeros((P*m,))
         if verbose:
             print("Building Linear System...", end='\r')
-        S_daggers = []  
         for j in range(P):
             S = interactionMatrixBuilder(cluster.get_collocations(j), cluster.get_sources(j))
             [U,D,V] = np.linalg.svd(S, full_matrices=False)
@@ -109,7 +109,6 @@ def buildLinearSystem(U0, cluster, precon = True, eps = 1e-3, verbose = False):
                 A[i*m:(i+1)*m,j*m:(j+1)*m] =  interactionMatrixBuilder(cluster.get_collocations(i), cluster.get_sources(j)) @ S_dagger
         if verbose:
             print("Linear System Built.           ", end='\n')
-        return A, eta, S_daggers
     else:
         P = cluster.get_num_spheres()
         m, n = cluster.get_collocations(0).shape[0], cluster.get_sources(0).shape[0]
@@ -124,7 +123,11 @@ def buildLinearSystem(U0, cluster, precon = True, eps = 1e-3, verbose = False):
                     eta[i*m:(i+1)*m] = U0(cluster.get_collocations(i)) # check this
         if verbose:
             print("Linear System Built.           ", end='\n')
-    return A, eta 
+    return {
+        "A": A,
+        "eta": eta,
+        "S_daggers": S_daggers
+    }
 
 def solveForWeights(A, eta, method = "MGLS", eps =1e-3, verbose=False):
     if verbose:
@@ -135,6 +138,15 @@ def solveForWeights(A, eta, method = "MGLS", eps =1e-3, verbose=False):
             keep = D > eps # check to make sure this is what they actually did in the paper
             A_dagger = ((V[keep, :]).T * 1/D[keep]) @ U[:, keep].T
             alpha = A_dagger @ eta
+            if verbose:
+                print("Weights solved.              ", end='\n')
+        case "GMRES":
+            # Accepts a linear operator or square matrix A, call GMRES_MAT for non-square systems
+            counter = gmres_counter(verbose)
+            alpha, exit_code = gmres(A, eta, callback=counter)
+            if verbose:
+                print("Weights solved.              ", end='\n')
+                print(f"GMRES Converged in {counter.niter} steps")
         case "GMRES_MAT":
             if A.shape[0] == A.shape[1]:
                 counter = gmres_counter(verbose)
@@ -142,130 +154,57 @@ def solveForWeights(A, eta, method = "MGLS", eps =1e-3, verbose=False):
             else:
                 counter = gmres_counter(verbose)
                 alpha, exit_code = gmres(A, eta, callback=counter)
+            if verbose:
+                print("Weights solved.              ", end='\n')
         case "LSQR":
             #https://docs.scipy.org/doc/scipy/reference/generated/scipy.sparse.linalg.lsqr.html
             sol = lsqr(A, eta, show = verbose)
-            alpha = sol.x
+            alpha = sol[0]
+            if verbose:
+                print("Weights solved.              ", end='\n')
+            print(f"LSQR converged in {sol[2]} steps")
         case "LSMR":
             #https://docs.scipy.org/doc/scipy/reference/generated/scipy.sparse.linalg.lsmr.html
             sol = lsmr(A, eta, show = verbose)
-            alpha = sol.x
+            alpha = sol[0]
+            if verbose:
+                print("Weights solved.              ", end='\n')
+            print(f"LSMR converged in {sol[2]} steps")
         case _:
             if A.shape[0] == A.shape[1]:
                 alpha = np.linalg.inv(A) @ eta
             else:
                 alpha = np.linalg(A.T @ A) @ A.T @ eta
-    if verbose:
-        print("Weights solved.              ", end='\n')
+            if verbose:
+                print("Weights solved.              ", end='\n')
     return alpha
 
-#Flatten the solver codes together into one "solver" that can apply different methods. Include methods for solving LSQR and LSMR problems (scipy should have this)
-def directSolver(U0, cluster, method="gmres", eps=1e-3, verbose=False):
-    '''
-    Builds the linear system S(alpha) = eta that represents the MFS approximation to the multi-sphere problem and solves for x.
-    Parameters
-    ----------
-    U0 = float
-        function that defines boundary condition on the surface of each sphere
-    x_ico_coords : ndarray of shape(n,3)
-        Coordinates of all evaluation nodes on a given sphere stencil
-    y_ico_coords : ndarray of shape (m,3)
-        Coordinates for all sources withing a given sphere stencil
-    centers : ndarray of shape (3,n)
-        Coordinates of the center of each particle being simulated
-    radii : ndarray of shape (,n)
-        Radius of each sphere being simulated
-    delta : float
-        How far to offset source nodes into spheres, default value is 0.85, must be leq to 1
-    eps : float
-        Desired tolerance for solution, default setting is 1e-3
-    verbose : bool
-        Set True if you want verbose mode
-
-
-    Returns
-    -------
-    alpha : ndarray of shape(P*m)
-        Weights for fundamental solutions to solve PDE.
-    A : ndarray of shape (P*m,P*m)
-        Preconditioned coefficient matrix for corresponding linear system
-    alpha : ndarray of shape (p*n,)
-        Weights for MFS solution
-    eta : ndarray of shape (P*M,)
-        Right hand side for Linear system
+def mfsSolver(geo_file, delta, eps, U0, precon, method, x_div, y_div=None, t_div=None, verbose=False):
+    if y_div is None:
+        y_div = x_div - 1
+    if t_div is None:
+        t_div = x_div - 1
     
-    '''
-    P = cluster.get_num_spheres()
-    m, n = cluster.get_collocations(0).shape[0], cluster.get_sources(0).shape[0]
-    A, eta = buildLinearSystem(U0, cluster, precon = False, eps = 1e-3, verbose = False)
-    if verbose:
-        print("Solving for source weights...", end='\r')
-    if method == "gmres":
-        counter = gmres_counter(verbose)
-        alpha, exit_code = gmres(A.T @ A, A.T @ eta, callback=counter) #placeholder for now.``
-        if verbose and exit_code == 0:
-            print("Weights solved.              ", end='\n')
-            print(f"Converged in {counter.niter} steps.")
-        if exit_code != 0:
-                print(f"GMRES failed to converge with exit code {exit_code}")
-    if method == "OLS":
-        [U,D,V] = np.linalg.svd(A, full_matrices=False)
-        keep = D > eps # check to make sure this is what they actually did in the paper
-        A_dagger = ((V[keep, :]).T * 1/D[keep]) @ U[:, keep].T
-        alpha = A_dagger @ eta
-        if verbose:
-            print("Weights solved.              ", end='\n')
-    return alpha, A, eta
+    # Define Geometry
+    sim = SphereCluster(geo_file)
+    sim.build_spheres(x_div, y_div, t_div, delta)
+        
+    # Get Linear Systems
+    sys = buildLinearSystem(U0, sim, precon, eps, verbose)
+        
+    # Solve Linear System
+    alpha = solveForWeights(sys["A"], sys["eta"], method, eps, verbose)
+    if precon:
+        alpha = backoutWeights(alpha, sys["S_daggers"])
 
-def preconSolver(U0, cluster, eps = 1e-3, verbose = False):
-    '''
-    Builds the linear system S(alpha) = eta that represents the MFS approximation to the multi-sphere problem and solves for x.
-    Parameters
-    ----------
-    U0 = float
-        function that defines boundary condition on the surface of each sphere
-    x_ico_coords : ndarray of shape(n,3)
-        Coordinates of all evaluation nodes on a given sphere stencil
-    y_ico_coords : ndarray of shape (m,3)
-        Coordinates for all sources withing a given sphere stencil
-    centers : ndarray of shape (3,n)
-        Coordinates of the center of each particle being simulated
-    radii : ndarray of shape (,n)
-        Radius of each sphere being simulated
-    delta : float
-        How far to offset source nodes into spheres, default value is 0.85, must be leq to 1
-    eps : float
-        Desired tolerance for solution, default setting is 1e-3
-    verbose : bool
-        Set True if you want verbose mode
+    return {
+        "weights": alpha,
+        "cluster": sim
+    }
 
-
-    Returns
-    -------
-    alpha : ndarray of shape(P*m)
-        Weights for fundamental solutions to solve PDE.
-    A : ndarray of shape (P*m,P*m)
-        Preconditioned coefficient matrix for corresponding linear system
-    alpha : ndarray of shape (p*n,)
-        Weights for MFS solution
-    eta : ndarray of shape (P*M,)
-        Right hand side for Linear system
-    
-    '''
-    P = cluster.get_num_spheres()
-    m, n = cluster.get_collocations(0).shape[0], cluster.get_sources(0).shape[0]
-    A, eta, S_daggers = buildLinearSystem(U0, cluster, precon = True, eps = 1e-3, verbose = False)
-    if verbose:
-        print("Solving for source weights...", end='\r')
-    counter = gmres_counter(verbose)
-    gamma, exit_code = gmres(A, eta, callback=counter) #placeholder for now.``
-    alpha = np.concatenate([S_daggers[j] @ gamma[j*m:(j+1)*m] for j in range(P)])
-    if verbose and exit_code == 0 :
-        print("Weights solved.              ", end='\n')
-        print(f"Converged in {counter.niter} steps.")
-    if exit_code != 0:
-        print(f"GMRES failed to converge with exit code {exit_code}")
-    return alpha, A, eta
+def backoutWeights(gamma, S_daggers):
+    m = S_daggers[0].shape[1]
+    return np.concatenate([S_daggers[j] @ gamma[j*m:(j+1)*m] for j in range(len(S_daggers))])
 
 def eval_u(cluster, alpha):
     x = cluster.get_test_coord_array()
@@ -290,13 +229,17 @@ def main():
     offset = 0.85
     U0 = lambda x: -1.0 * x[:,2]
 
-    # Define Geometry
-    sim = SphereCluster(geo_file)
-    sim.build_spheres(x_div_freq, t_freq = t_div_freq, delta = offset)
+    pc_results = mfsSolver(geo_file, offset, eps, U0, True, "GMRES", x_div_freq, t_div=t_div_freq, verbose=True)
+    ls_results = mfsSolver(geo_file, offset, eps, U0, False, "SVD", x_div_freq, t_div=t_div_freq, verbose=True)
+    qr_results = mfsSolver(geo_file, offset, eps, U0, False, "LSQR", x_div_freq, t_div=t_div_freq, verbose=False)
+    mr_results = mfsSolver(geo_file, offset, eps, U0, False, "LSMR", x_div_freq, t_div=t_div_freq, verbose=False)
+        
+    #ls_results = mfsSolver(geo_file, offset, eps, U0, False, "LSMR", x_div_freq, t_div=t_div_freq, verbose=True)
 
-    # Run the Sim to find weights
-    alpha_pc, A_pc, eta_pc = preconSolver(U0, sim, eps = eps, verbose = True)
-    alpha_ls, A_ls, eta_ls = directSolver(U0, sim, method = "OLS", eps = eps, verbose = True)
+    # Pull values out of results dictionaries
+    sim = pc_results["cluster"]
+    alpha_pc = pc_results["weights"]
+    alpha_ls = ls_results["weights"]
 
     u_approx = eval_u(sim, alpha_pc)
     u_exact = U0(sim.get_test_coord_array())

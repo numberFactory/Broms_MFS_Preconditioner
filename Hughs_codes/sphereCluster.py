@@ -76,7 +76,7 @@ class SphereCluster:
         if y_freq is None:
             y_freq = x_freq - 1
         if t_freq is None:
-            t_freq = x_freq - 1
+            t_freq = x_freq + 1
         y_coords, y_faces = icosphere(y_freq)    # Get points for sources
         x_coords, x_faces = icosphere(x_freq)
         test_coords, test_faces = icosphere(t_freq)
