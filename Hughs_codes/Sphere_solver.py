@@ -289,29 +289,30 @@ def main():
     # Parameters for simulation
     x_div_freq = 8
     t_div_freq = 11
-    geo_file = "Geometry\\1sphere.csv"
+    #geo_file = "Geometry\\1sphere.csv"
+    geo_file = "Geometry\\Profiling_tests\\profiling_test_6.csv"
     save_sys = False
     eps = 1e-5 #1e-5 # Desired level of accuracy
     offset = 0.85
     U0 = lambda x: -1.0 * x[:,2]
 
     pc_results = mfsSolver(geo_file, offset, eps, U0, True, "GMRES", x_div_freq, t_div=t_div_freq, verbose=True)
-    ls_results = mfsSolver(geo_file, offset, eps, U0, False, "SVD", x_div_freq, t_div=t_div_freq, verbose=True)
-    qr_results = mfsSolver(geo_file, offset, eps, U0, False, "LSQR", x_div_freq, t_div=t_div_freq, verbose=False)
-    mr_results = mfsSolver(geo_file, offset, eps, U0, False, "LSMR", x_div_freq, t_div=t_div_freq, verbose=False)
+    #ls_results = mfsSolver(geo_file, offset, eps, U0, False, "SVD", x_div_freq, t_div=t_div_freq, verbose=True)
+    #qr_results = mfsSolver(geo_file, offset, eps, U0, False, "LSQR", x_div_freq, t_div=t_div_freq, verbose=False)
+    #mr_results = mfsSolver(geo_file, offset, eps, U0, False, "LSMR", x_div_freq, t_div=t_div_freq, verbose=False)
         
     #ls_results = mfsSolver(geo_file, offset, eps, U0, False, "LSMR", x_div_freq, t_div=t_div_freq, verbose=True)
 
     # Pull values out of results dictionaries
     sim = pc_results["cluster"]
     alpha_pc = pc_results["weights"]
-    alpha_ls = ls_results["weights"]
+    #alpha_ls = ls_results["weights"]
 
     u_approx = eval_u(sim, alpha_pc)
     u_exact = U0(sim.get_test_coord_array())
-    u_err = np.abs(u_approx-u_exact)/np.abs(u_exact)
+    #u_err = np.abs(u_approx-u_exact)/np.abs(u_exact)
 
-    pv_visualize_boundary(sim, u_err)
+    pv_visualize_boundary(sim, u_approx)
 
     if save_sys:
         np.savetxt("results\\Alpha.csv", alpha_pc, delimiter = ',')
