@@ -13,7 +13,7 @@ import Sphere_solver as ss
 
 def main():
     dir_path = Path("Geometry\\proximity_tests")
-    x_div_freq = 5
+    x_div_freq = 8
     t_div_freq = 11
     geo_file = "Geometry\\1sphere.csv"
     eps = 1e-5 #1e-5 # Desired level of accuracy
