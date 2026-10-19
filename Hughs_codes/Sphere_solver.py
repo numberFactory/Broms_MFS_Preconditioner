@@ -266,23 +266,83 @@ def eval_u(cluster, alpha):
     y = np.concatenate([cluster.get_sources(i) for i in range(cluster.get_num_spheres())])
     return interactionMatrixBuilder(x, y) @ alpha
 
-def pv_visualize_boundary(cluster, u, colormap="inferno"):
+# def pv_visualize_boundary(cluster, u, colormap="inferno"):
+#     '''
+#     Constructs linear system used to solve MFS solution to dielectric spheres.
+
+#     Parameters
+#     ----------
+    
+
+#     Returns
+#     -------
+ 
+#     '''
+#     faces = cluster.get_face_array().astype(np.int64)
+#     pv_faces = np.hstack([np.full((faces.shape[0], 1), 3, dtype=np.int64), faces]).ravel()
+#     mesh = pv.PolyData(cluster.get_test_coord_array(), pv_faces)
+#     mesh.point_data['u'] = u
+#     mesh.plot(scalars='u', cmap=colormap, smooth_shading=True)
+#     return mesh
+
+import numpy as np
+import pyvista as pv
+
+
+def pv_visualize_boundary(cluster, u, colormap="inferno", movie_file="rotate.mp4",
+                          n_frames=180, framerate=30, window_size=(1280, 960), zoom = 2.0):
     '''
-    Constructs linear system used to solve MFS solution to dielectric spheres.
+    Visualizes the MFS solution on the boundary of a dielectric sphere cluster
+    and saves a video of the camera slowly rotating about the z axis.
 
     Parameters
     ----------
-    
+    cluster : object
+        Sphere cluster providing get_face_array() and get_test_coord_array().
+    u : ndarray
+        Solution values at the test points (one per mesh point).
+    colormap : str
+        Matplotlib colormap name.
+    movie_file : str or None
+        Output path (.mp4 or .gif). If None, shows an interactive plot instead.
+    n_frames : int
+        Number of frames in one full revolution.
+    framerate : int
+        Frames per second (n_frames / framerate = video length in seconds).
+    window_size : tuple of int
+        Video resolution in pixels.
 
     Returns
     -------
- 
+    mesh : pyvista.PolyData
+        The boundary mesh with 'u' stored as point data.
     '''
     faces = cluster.get_face_array().astype(np.int64)
     pv_faces = np.hstack([np.full((faces.shape[0], 1), 3, dtype=np.int64), faces]).ravel()
     mesh = pv.PolyData(cluster.get_test_coord_array(), pv_faces)
     mesh.point_data['u'] = u
-    mesh.plot(scalars='u', cmap=colormap, smooth_shading=True)
+
+    if movie_file is None:
+        mesh.plot(scalars='u', cmap=colormap, smooth_shading=True)
+        return mesh
+
+    plotter = pv.Plotter(off_screen=True, window_size=list(window_size))
+    plotter.add_mesh(mesh, scalars='u', cmap=colormap, smooth_shading=True)
+
+    plotter.open_movie(movie_file, framerate=framerate)
+
+    # Circular camera path around the z axis, centered on the mesh
+    path = plotter.generate_orbital_path(
+        factor=zoom,          # orbit radius relative to mesh size
+        shift=0.0,           # vertical offset of the orbit
+        viewup=[0, 0, 1],
+        n_points=n_frames,
+    )
+
+    plotter.show(auto_close=False)   # initialize the render
+    plotter.orbit_on_path(path, write_frames=True, viewup=[0, 0, 1], step=1 / framerate)
+    plotter.close()
+
     return mesh
 
 def main():
@@ -298,8 +358,8 @@ def main():
 
     pc_results = mfsSolver(geo_file, offset, eps, U0, True, "GMRES", x_div_freq, t_div=t_div_freq, verbose=True)
     #ls_results = mfsSolver(geo_file, offset, eps, U0, False, "SVD", x_div_freq, t_div=t_div_freq, verbose=True)
-    #qr_results = mfsSolver(geo_file, offset, eps, U0, False, "LSQR", x_div_freq, t_div=t_div_freq, verbose=False)
-    #mr_results = mfsSolver(geo_file, offset, eps, U0, False, "LSMR", x_div_freq, t_div=t_div_freq, verbose=False)
+    #qr_results = mfsSolver(geo_file, offset, eps, U0, False, "LSQR", x_div_freq, t_div=t_div_freq, verbose=True)
+    #mr_results = mfsSolver(geo_file, offset, eps, U0, False, "LSMR", x_div_freq, t_div=t_div_freq, verbose=True)
         
     #ls_results = mfsSolver(geo_file, offset, eps, U0, False, "LSMR", x_div_freq, t_div=t_div_freq, verbose=True)
 
@@ -310,9 +370,11 @@ def main():
 
     u_approx = eval_u(sim, alpha_pc)
     u_exact = U0(sim.get_test_coord_array())
-    #u_err = np.abs(u_approx-u_exact)/np.abs(u_exact)
+    u_err = np.abs(u_approx-u_exact)/np.abs(u_exact)
 
-    pv_visualize_boundary(sim, u_approx)
+    mesh = pv_visualize_boundary(sim, u_err, movie_file="sol.mp4", n_frames = 360, zoom = 1.5)
+    #mesh = pv_visualize_boundary(sim, u_err, movie_file=None)
+    # pv_visualize_boundary(sim, u_err)
 
     if save_sys:
         np.savetxt("results\\Alpha.csv", alpha_pc, delimiter = ',')

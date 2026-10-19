@@ -1,3 +1,5 @@
 *.png
 */results/*.csv
 *.prof
+*.gif
+*.mp4
