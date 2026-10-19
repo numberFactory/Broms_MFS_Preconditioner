@@ -285,15 +285,13 @@ def eval_u(cluster, alpha):
 #     mesh.plot(scalars='u', cmap=colormap, smooth_shading=True)
 #     return mesh
 
-import numpy as np
-import pyvista as pv
-
-
 def pv_visualize_boundary(cluster, u, colormap="inferno", movie_file="rotate.mp4",
                           n_frames=180, framerate=30, window_size=(1280, 960), zoom = 2.0):
     '''
     Visualizes the MFS solution on the boundary of a dielectric sphere cluster
     and saves a video of the camera slowly rotating about the z axis.
+    
+    Method was written by Claude Sonnet medium thinking
 
     Parameters
     ----------
