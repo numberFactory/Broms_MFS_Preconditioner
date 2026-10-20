@@ -87,7 +87,6 @@ def interactionMatrixBuilder(xi,yj):
             S[i,j] = G(xi[i,:],yj[j,:])
     return S
 
-@njit(parallel=True)
 def buildLinearSystem(U0, cluster, precon = True, eps = 1e-3, verbose = False):
     '''
     Constructs linear system used to solve MFS solution to dielectric spheres.
@@ -276,7 +275,6 @@ def backoutWeights(gamma, S_daggers):
     m = S_daggers[0].shape[1]
     return np.concatenate([S_daggers[j] @ gamma[j*m:(j+1)*m] for j in range(len(S_daggers))])
 
-@njit(fastmath=True)
 def eval_u(cluster, alpha):
     '''
     Constructs linear system used to solve MFS solution to dielectric spheres.
