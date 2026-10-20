@@ -87,17 +87,22 @@ def interactionMatrixBuilder(xi,yj):
             S[i,j] = G(xi[i,:],yj[j,:])
     return S
 
+@njit(parallel=True)
 def buildLinearSystem(U0, cluster, precon = True, eps = 1e-3, verbose = False):
     '''
     Constructs linear system used to solve MFS solution to dielectric spheres.
 
     Parameters
     ----------
-    
+    U0 : 
+    cluster : 
+    precon : 
+    eps : 
+    verbose : 
 
     Returns
     -------
- 
+    
     '''
     P = cluster.get_num_spheres()
     m, n = cluster.get_collocations(0).shape[0], cluster.get_sources(0).shape[0]
@@ -107,7 +112,7 @@ def buildLinearSystem(U0, cluster, precon = True, eps = 1e-3, verbose = False):
         eta = np.zeros((P*m,))
         if verbose:
             print("Building Linear System...", end='\r')
-        for j in range(P):
+        for j in prange(P):
             S = interactionMatrixBuilder(cluster.get_collocations(j), cluster.get_sources(j))
             [U,D,V] = np.linalg.svd(S, full_matrices=False)
             keep = D > eps * D[0] # check to make sure this is what they actually did in the paper
@@ -146,7 +151,15 @@ def solveForWeights(A, eta, method = "MGLS", eps =1e-3, verbose=False):
 
     Parameters
     ----------
-    
+    A : ndarray of size (,) or linear operator 
+        applies matrix that represents linear system being solved
+    eta : ndarray
+
+    Method : string
+
+    eps : float
+
+    verbose : bool
 
     Returns
     -------
@@ -207,8 +220,20 @@ def mfsSolver(geo_file, delta, eps, U0, precon, method, x_div, y_div=None, t_div
 
     Parameters
     ----------
-    
+    geo_file : string
 
+
+
+    delta : float
+    eps : float
+    U0 : 
+    precon : bool
+    method : stirng
+    x_div : int
+    y_div : int
+    t_div : int
+    verbose : bool
+    
     Returns
     -------
  
@@ -241,7 +266,8 @@ def backoutWeights(gamma, S_daggers):
 
     Parameters
     ----------
-    
+    gamma : 
+    S_daggers : 
 
     Returns
     -------
@@ -250,13 +276,15 @@ def backoutWeights(gamma, S_daggers):
     m = S_daggers[0].shape[1]
     return np.concatenate([S_daggers[j] @ gamma[j*m:(j+1)*m] for j in range(len(S_daggers))])
 
+@njit(fastmath=True)
 def eval_u(cluster, alpha):
     '''
     Constructs linear system used to solve MFS solution to dielectric spheres.
 
     Parameters
     ----------
-    
+    cluster : 
+    alpha : 
 
     Returns
     -------
