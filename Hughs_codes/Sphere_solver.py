@@ -34,7 +34,7 @@ def G(x,y):
     Green : float
         Evaluation of green's function at x due to y
     """
-    return (1/(4*np.pi))*(1/np.sqrt((x[0]-y[0])**2 + (x[1]-y[1])**2 + 2*(x[2]-y[2])**2) - 1/np.sqrt((x[0]-y[0])**2 + (x[1]-y[1])**2 + 2*(x[2]+y[2])**2))
+    return (1/(4*np.pi))*(1/np.sqrt((x[0]-y[0])**2 + (x[1]-y[1])**2 + (x[2]-y[2])**2) - 1/np.sqrt((x[0]-y[0])**2 + (x[1]-y[1])**2 + (x[2]+y[2])**2))
 
 @njit(fastmath=True)
 def gradG(x,y):
@@ -56,11 +56,11 @@ def gradG(x,y):
         Evaluation of green's function at x due to y
     """
     grad_G = np.zeros(3)
-    denom_1 = np.sqrt((x[0]-y[0])**2 + (x[1]-y[1])**2 + 2*(x[2]-y[2])**2)**3
-    denom_2 = np.sqrt((x[0]-y[0])**2 + (x[1]-y[1])**2 + 2*(x[2]+y[2])**2)**3
-    grad_G[0] = (1/(4*np.pi))*((-x[0])/denom_1 + x[0]/denom_2)
-    grad_G[1] = (1/(4*np.pi))*((-x[1])/denom_1 + x[1]/denom_2)
-    grad_G[2] = (1/(4*np.pi))*((-2*x[2]+y[2])/denom_1 + (2*x[2]+y[2])/denom_2)
+    denom_1 = np.sqrt((x[0]-y[0])**2 + (x[1]-y[1])**2 + (x[2]-y[2])**2)**3
+    denom_2 = np.sqrt((x[0]-y[0])**2 + (x[1]-y[1])**2 + (x[2]+y[2])**2)**3
+    grad_G[0] = (1/(4*np.pi))*((-1.0*(x[0]-y[0]))/denom_1 + (x[0]-y[0])/denom_2)
+    grad_G[1] = (1/(4*np.pi))*((-1.0*(x[1]-y[1]))/denom_1 + (x[1]-y[1])/denom_2)
+    grad_G[2] = (1/(4*np.pi))*((-1.0*(x[2]-y[2]))/denom_1 + (x[2]+y[2])/denom_2)
     return grad_G
 
 @njit(parallel=True)
@@ -111,7 +111,7 @@ def buildLinearSystem(U0, cluster, precon = True, eps = 1e-3, verbose = False):
         eta = np.zeros((P*m,))
         if verbose:
             print("Building Linear System...", end='\r')
-        for j in prange(P):
+        for j in range(P):
             S = interactionMatrixBuilder(cluster.get_collocations(j), cluster.get_sources(j))
             [U,D,V] = np.linalg.svd(S, full_matrices=False)
             keep = D > eps * D[0] # check to make sure this is what they actually did in the paper
@@ -208,7 +208,7 @@ def solveForWeights(A, eta, method = "MGLS", eps =1e-3, verbose=False):
             if A.shape[0] == A.shape[1]:
                 alpha = np.linalg.inv(A) @ eta
             else:
-                alpha = np.linalg(A.T @ A) @ A.T @ eta
+                alpha = np.linalg.inv(A.T @ A) @ A.T @ eta
             if verbose:
                 print("Weights solved.              ", end='\n')
     return alpha
@@ -291,25 +291,6 @@ def eval_u(cluster, alpha):
     x = cluster.get_test_coord_array()
     y = np.concatenate([cluster.get_sources(i) for i in range(cluster.get_num_spheres())])
     return interactionMatrixBuilder(x, y) @ alpha
-
-# def pv_visualize_boundary(cluster, u, colormap="inferno"):
-#     '''
-#     Constructs linear system used to solve MFS solution to dielectric spheres.
-
-#     Parameters
-#     ----------
-    
-
-#     Returns
-#     -------
- 
-#     '''
-#     faces = cluster.get_face_array().astype(np.int64)
-#     pv_faces = np.hstack([np.full((faces.shape[0], 1), 3, dtype=np.int64), faces]).ravel()
-#     mesh = pv.PolyData(cluster.get_test_coord_array(), pv_faces)
-#     mesh.point_data['u'] = u
-#     mesh.plot(scalars='u', cmap=colormap, smooth_shading=True)
-#     return mesh
 
 def pv_visualize_boundary(cluster, u, colormap="inferno", movie_file="rotate.mp4",
                           n_frames=180, framerate=30, window_size=(1280, 960), zoom = 2.0):
