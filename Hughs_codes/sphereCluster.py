@@ -62,6 +62,7 @@ class SphereCluster:
         self.testing_coords = []
         self.faces = []
         self.num_spheres = 0
+        self.normal_vecs = []
         if filename is not None:
             self.centers, self.radii = geometryReader(filename)
             self.num_spheres = len(self.radii)
@@ -87,6 +88,12 @@ class SphereCluster:
             self.faces.append(test_faces + i*test_coords.shape[0])
         return 0
 
+    def calc_vecs(self):
+        for i in range(self.num_spheres):
+            n_vecs = self.collocation_coords[i] - self.centers[i]
+            norms = np.linalg.norm(n_vecs, axis=1, keepdims=True)
+            self.normal_vecs.append(n_vecs / norms)
+
     # Getters
     def get_sources(self, which_sphere):
         return self.source_coords[which_sphere]
@@ -102,3 +109,6 @@ class SphereCluster:
 
     def get_num_spheres(self):
         return self.num_spheres
+
+    def get_normal_vectors(self, which_sphere):
+        return self.normal_vecs[which_sphere]
