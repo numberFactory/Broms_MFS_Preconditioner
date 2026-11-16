@@ -113,7 +113,7 @@ def neuInteractionMatrixBuilder(xi,yj,n):
             S[i,j] = np.dot(gradG(xi[i,:],yj[j,:]),n[i,:])
     return S
 
-def buildLinearSystemArbBC(U0, cluster, precon = True, eps = 1e-3, bcs = (1.0,0.0), verbose = False):
+def buildLinearSystem(U0, cluster, precon = True, eps = 1e-3, bcs = (1.0,0.0), verbose = False):
     '''
     Constructs linear system used to solve MFS solution to dielectric spheres.
 
@@ -138,11 +138,11 @@ def buildLinearSystemArbBC(U0, cluster, precon = True, eps = 1e-3, bcs = (1.0,0.
         if verbose:
             print("Building Linear System...", end='\r')
         for j in range(P):
-            if bcs[0] != 0:
+            if bcs[0] != 0.0:
                 S_dirichlet = dirInteractionMatrixBuilder(cluster.get_collocations(j), cluster.get_sources(j))
             else:
                 S_dirichlet = np.zeros((m,n))
-            if bcs[1] !=0:
+            if bcs[1] !=0.0:
                 S_neumann = neuInteractionMatrixBuilder(cluster.get_collocations(j), cluster.get_sources(j), cluster.get_normal_vectors(j))
             else:
                 S_neumann = np.zeros((m,n))
@@ -186,63 +186,6 @@ def buildLinearSystemArbBC(U0, cluster, precon = True, eps = 1e-3, bcs = (1.0,0.
                     S_neumann = np.zeros((m,n))
                 S = bcs[0] * S_dirichlet + bcs[1] * S_neumann
                 A[i*m:(i+1)*m,j*m:(j+1)*m] = S
-                if i == j:
-                    eta[i*m:(i+1)*m] = U0(cluster.get_collocations(i)) # check this
-        if verbose:
-            print("Linear System Built.           ", end='\n')
-    return {
-        "A": A,
-        "eta": eta,
-        "S_daggers": S_daggers
-    }
-
-def buildLinearSystem(U0, cluster, precon = True, eps = 1e-3, verbose = False):
-    '''
-    Constructs linear system used to solve MFS solution to dielectric spheres.
-
-    Parameters
-    ----------
-    U0 : 
-    cluster : 
-    precon : 
-    eps : 
-    verbose : 
-
-    Returns
-    -------
-    
-    '''
-    P = cluster.get_num_spheres()
-    m, n = cluster.get_collocations(0).shape[0], cluster.get_sources(0).shape[0]
-    S_daggers = []  
-    if precon:
-        A = np.eye(P*m)
-        eta = np.zeros((P*m,))
-        if verbose:
-            print("Building Linear System...", end='\r')
-        for j in range(P):
-            S = dirInteractionMatrixBuilder(cluster.get_collocations(j), cluster.get_sources(j))
-            [U,D,V] = np.linalg.svd(S, full_matrices=False)
-            keep = D > eps * D[0] # check to make sure this is what they actually did in the paper
-            S_dagger = ((V[keep, :]).T * 1/D[keep]) @ U[:, keep].T
-            S_daggers.append(S_dagger)
-            for i in range(P):
-                if i == j:
-                    eta[i*m:(i+1)*m] = U0(cluster.get_collocations(i))
-                    continue
-                A[i*m:(i+1)*m,j*m:(j+1)*m] =  dirInteractionMatrixBuilder(cluster.get_collocations(i), cluster.get_sources(j)) @ S_dagger
-        if verbose:
-            print("Linear System Built.           ", end='\n')
-    else:
-        P = cluster.get_num_spheres()
-        m, n = cluster.get_collocations(0).shape[0], cluster.get_sources(0).shape[0]
-        A = np.zeros((P*m,P*n))
-        eta = np.zeros((P*m,))
-        if verbose:
-            print("Building Linear System...", end='\r')
-        for i in range(P):
-            for j in range(P):
-                A[i*m:(i+1)*m,j*n:(j+1)*n] =  dirInteractionMatrixBuilder(cluster.get_collocations(i), cluster.get_sources(j))
                 if i == j:
                     eta[i*m:(i+1)*m] = U0(cluster.get_collocations(i)) # check this
         if verbose:
@@ -356,8 +299,7 @@ def mfsSolver(geo_file, delta, eps, U0, precon, method, x_div, y_div=None, t_div
     sim.build_spheres(x_div, y_div, t_div, delta)
         
     # Get Linear Systems
-    sys = buildLinearSystem(U0, sim, precon, eps, verbose)
-    # sys = buildLinearSystemArbBC(U0, sim, precon, eps, bc, verbose)
+    sys = buildLinearSystem(U0, sim, precon, eps, bc, verbose)
         
     # Solve Linear System
     alpha = solveForWeights(sys["A"], sys["eta"], method, eps, verbose)
@@ -490,13 +432,6 @@ def main():
     #mesh = pv_visualize_boundary(sim, u_err, movie_file="sol.mp4", n_frames = 360, zoom = 1.5)
     mesh = pv_visualize_boundary(sim, u_err, movie_file=None)
     # pv_visualize_boundary(sim, u_err)
-
-    if save_sys:
-        np.savetxt("results\\Alpha.csv", alpha_pc, delimiter = ',')
-        np.savetxt("results\\Precond_A.csv", A_pc, delimiter = ',')
-        np.savetxt("results\\eta.csv", eta_pc, delimiter = ',')
-
-    return 0
 
 if __name__ == '__main__':
     main()
