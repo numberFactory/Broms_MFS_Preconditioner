@@ -64,7 +64,7 @@ def gradG(x,y):
     return grad_G
 
 @njit(parallel=True)
-def interactionMatrixBuilder(xi,yj):
+def dirInteractionMatrixBuilder(xi,yj):
     '''
     Builds the interaction matrix between the collocation nodes (x) in particle i and source nodes (y) in particle j
 
@@ -86,6 +86,115 @@ def interactionMatrixBuilder(xi,yj):
         for j in range(m):
             S[i,j] = G(xi[i,:],yj[j,:])
     return S
+
+@njit(parallel=True)
+def neuInteractionMatrixBuilder(xi,yj,n):
+    '''
+    Builds the interaction matrix between the collocation nodes (x) in particle i and source nodes (y) in particle j
+
+    Parameters
+    ----------
+    xi : ndarray of shape (m,3)
+        Coords of evaluation point in particle i
+    yj : ndarray of shape (n,3)
+        Coords of source points in particle j
+    n : ndarray of shape (m,3)
+        normal vectors of surface at xi
+
+    Returns
+    -------
+    S : ndarray of shape (m,n)
+        Sij - matrix with the contributions of the sources y in particle j to evaluation nodes x in particle i
+    '''
+    n, m = xi.shape[0], yj.shape[0]
+    S = np.zeros((n,m))
+    for i in prange(n):
+        for j in range(m):
+            S[i,j] = np.dot(gradG(xi[i,:],yj[j,:]),n[i,:])
+    return S
+
+def buildLinearSystemArbBC(U0, cluster, precon = True, eps = 1e-3, bcs = (1.0,0.0), verbose = False):
+    '''
+    Constructs linear system used to solve MFS solution to dielectric spheres.
+
+    Parameters
+    ----------
+    U0 : 
+    cluster : 
+    precon : 
+    eps : 
+    verbose : 
+
+    Returns
+    -------
+    
+    '''
+    P = cluster.get_num_spheres()
+    m, n = cluster.get_collocations(0).shape[0], cluster.get_sources(0).shape[0]
+    S_daggers = []  
+    if precon:
+        A = np.eye(P*m)
+        eta = np.zeros((P*m,))
+        if verbose:
+            print("Building Linear System...", end='\r')
+        for j in range(P):
+            if bcs[0] != 0:
+                S_dirichlet = dirInteractionMatrixBuilder(cluster.get_collocations(j), cluster.get_sources(j))
+            else:
+                S_dirichlet = np.zeros((m,n))
+            if bcs[1] !=0:
+                S_neumann = neuInteractionMatrixBuilder(cluster.get_collocations(j), cluster.get_sources(j), cluster.get_normal_vectors(j))
+            else:
+                S_neumann = np.zeros((m,n))
+            S = bcs[0] * S_dirichlet + bcs[1] * S_neumann
+            [U,D,V] = np.linalg.svd(S, full_matrices=False)
+            keep = D > eps * D[0] # check to make sure this is what they actually did in the paper
+            S_dagger = ((V[keep, :]).T * 1/D[keep]) @ U[:, keep].T
+            S_daggers.append(S_dagger)
+            for i in range(P):
+                if i == j:
+                    eta[i*m:(i+1)*m] = U0(cluster.get_collocations(i))
+                    continue
+                if bcs[0] != 0.0:
+                    S_dirichlet = dirInteractionMatrixBuilder(cluster.get_collocations(i), cluster.get_sources(j))
+                else:
+                    S_dirichlet = np.zeros((m,n))
+                if bcs[1] !=0.0:
+                    S_neumann = neuInteractionMatrixBuilder(cluster.get_collocations(i), cluster.get_sources(j), cluster.get_normal_vectors(i)) # need normal derivative at collocations
+                else:
+                    S_neumann = np.zeros((m,n))
+                S = bcs[0] * S_dirichlet + bcs[1] * S_neumann
+                A[i*m:(i+1)*m,j*m:(j+1)*m] =  S @ S_dagger
+        if verbose:
+            print("Linear System Built.           ", end='\n')
+    else:
+        P = cluster.get_num_spheres()
+        m, n = cluster.get_collocations(0).shape[0], cluster.get_sources(0).shape[0]
+        A = np.zeros((P*m,P*n))
+        eta = np.zeros((P*m,))
+        if verbose:
+            print("Building Linear System...", end='\r')
+        for i in range(P):
+            for j in range(P):
+                if bcs[0] != 0.0:
+                    S_dirichlet = dirInteractionMatrixBuilder(cluster.get_collocations(i), cluster.get_sources(j))
+                else:
+                    S_dirichlet = np.zeros((m,n))
+                if bcs[1] !=0.0:
+                    S_neumann = neuInteractionMatrixBuilder(cluster.get_collocations(i), cluster.get_sources(j), cluster.get_normal_vectors(i)) # need normal derivative at collocations
+                else:
+                    S_neumann = np.zeros((m,n))
+                S = bcs[0] * S_dirichlet + bcs[1] * S_neumann
+                A[i*m:(i+1)*m,j*m:(j+1)*m] = S
+                if i == j:
+                    eta[i*m:(i+1)*m] = U0(cluster.get_collocations(i)) # check this
+        if verbose:
+            print("Linear System Built.           ", end='\n')
+    return {
+        "A": A,
+        "eta": eta,
+        "S_daggers": S_daggers
+    }
 
 def buildLinearSystem(U0, cluster, precon = True, eps = 1e-3, verbose = False):
     '''
@@ -112,7 +221,7 @@ def buildLinearSystem(U0, cluster, precon = True, eps = 1e-3, verbose = False):
         if verbose:
             print("Building Linear System...", end='\r')
         for j in range(P):
-            S = interactionMatrixBuilder(cluster.get_collocations(j), cluster.get_sources(j))
+            S = dirInteractionMatrixBuilder(cluster.get_collocations(j), cluster.get_sources(j))
             [U,D,V] = np.linalg.svd(S, full_matrices=False)
             keep = D > eps * D[0] # check to make sure this is what they actually did in the paper
             S_dagger = ((V[keep, :]).T * 1/D[keep]) @ U[:, keep].T
@@ -121,7 +230,7 @@ def buildLinearSystem(U0, cluster, precon = True, eps = 1e-3, verbose = False):
                 if i == j:
                     eta[i*m:(i+1)*m] = U0(cluster.get_collocations(i))
                     continue
-                A[i*m:(i+1)*m,j*m:(j+1)*m] =  interactionMatrixBuilder(cluster.get_collocations(i), cluster.get_sources(j)) @ S_dagger
+                A[i*m:(i+1)*m,j*m:(j+1)*m] =  dirInteractionMatrixBuilder(cluster.get_collocations(i), cluster.get_sources(j)) @ S_dagger
         if verbose:
             print("Linear System Built.           ", end='\n')
     else:
@@ -133,7 +242,7 @@ def buildLinearSystem(U0, cluster, precon = True, eps = 1e-3, verbose = False):
             print("Building Linear System...", end='\r')
         for i in range(P):
             for j in range(P):
-                A[i*m:(i+1)*m,j*n:(j+1)*n] =  interactionMatrixBuilder(cluster.get_collocations(i), cluster.get_sources(j))
+                A[i*m:(i+1)*m,j*n:(j+1)*n] =  dirInteractionMatrixBuilder(cluster.get_collocations(i), cluster.get_sources(j))
                 if i == j:
                     eta[i*m:(i+1)*m] = U0(cluster.get_collocations(i)) # check this
         if verbose:
@@ -213,7 +322,7 @@ def solveForWeights(A, eta, method = "MGLS", eps =1e-3, verbose=False):
                 print("Weights solved.              ", end='\n')
     return alpha
 
-def mfsSolver(geo_file, delta, eps, U0, precon, method, x_div, y_div=None, t_div=None, verbose=False):
+def mfsSolver(geo_file, delta, eps, U0, precon, method, x_div, y_div=None, t_div=None, bc = (1.0, 0), verbose=False):
     '''
     Constructs linear system used to solve MFS solution to dielectric spheres.
 
@@ -248,6 +357,7 @@ def mfsSolver(geo_file, delta, eps, U0, precon, method, x_div, y_div=None, t_div
         
     # Get Linear Systems
     sys = buildLinearSystem(U0, sim, precon, eps, verbose)
+    # sys = buildLinearSystemArbBC(U0, sim, precon, eps, bc, verbose)
         
     # Solve Linear System
     alpha = solveForWeights(sys["A"], sys["eta"], method, eps, verbose)
@@ -290,7 +400,7 @@ def eval_u(cluster, alpha):
     '''
     x = cluster.get_test_coord_array()
     y = np.concatenate([cluster.get_sources(i) for i in range(cluster.get_num_spheres())])
-    return interactionMatrixBuilder(x, y) @ alpha
+    return dirInteractionMatrixBuilder(x, y) @ alpha
 
 def pv_visualize_boundary(cluster, u, colormap="inferno", movie_file="rotate.mp4",
                           n_frames=180, framerate=30, window_size=(1280, 960), zoom = 2.0):
@@ -377,8 +487,8 @@ def main():
     u_exact = U0(sim.get_test_coord_array())
     u_err = np.abs(u_approx-u_exact)/np.abs(u_exact)
 
-    mesh = pv_visualize_boundary(sim, u_err, movie_file="sol.mp4", n_frames = 360, zoom = 1.5)
-    #mesh = pv_visualize_boundary(sim, u_err, movie_file=None)
+    #mesh = pv_visualize_boundary(sim, u_err, movie_file="sol.mp4", n_frames = 360, zoom = 1.5)
+    mesh = pv_visualize_boundary(sim, u_err, movie_file=None)
     # pv_visualize_boundary(sim, u_err)
 
     if save_sys:
