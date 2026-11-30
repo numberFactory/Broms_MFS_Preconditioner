@@ -5,6 +5,7 @@ from numba import njit, prange
 import cProfile
 import sys
 from pathlib import Path
+import re
 
 sys.path.append(".")
 sys.path.append("..")
@@ -20,14 +21,12 @@ def main():
     offset = 0.85
     U0 = lambda x: 1 - x[:,2]
     precon = lambda file : ss.mfsSolver(file, offset, eps, U0, True, "GMRES", x_div_freq, t_div=t_div_freq, verbose=False)
-    #direct = lambda file : ss.mfsSolver(file, offset, eps, U0, False, "SVD", x_div_freq, t_div=t_div_freq, verbose=False)
-    #LSQR = lambda file : ss.mfsSolver(file, offset, eps, U0, False, "LSQR", x_div_freq, t_div=t_div_freq, verbose=False)
-    #LSMR = lambda file : ss.mfsSolver(file, offset, eps, U0, False, "LSMR", x_div_freq, t_div=t_div_freq, verbose=False)
 
     # Loop through all items and read only files
     for file_path in dir_path.iterdir():
         if file_path.is_file():
             print(f"--- Running test for: {file_path.name} ---")
+            tag = re.search(r"delta_(\d+)\.csv", file_path.name).group(1)
             # Run the Solver
             results = precon(file_path)
             sim = results["cluster"]
@@ -39,7 +38,7 @@ def main():
             #u_err = np.abs(u_approx-u_exact)/np.abs(u_exact)
 
             # Plot results
-            ss.pv_visualize_boundary(sim, u_approx)
+            ss.pv_visualize_boundary(sim, u_approx, movie_file=f"Geometry\\proximity_tests\\{tag}.mp4")
 
 if __name__ == '__main__':
     main()
