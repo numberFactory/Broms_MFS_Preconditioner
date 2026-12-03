@@ -347,7 +347,7 @@ def eval_u(cluster, alpha):
     y = np.concatenate([cluster.get_sources(i) for i in range(cluster.get_num_spheres())])
     return dirInteractionMatrixBuilder(x, y) @ alpha
 
-def pv_visualize_boundary(cluster, u, colormap="inferno", `movie_file="rotate.mp4"`,
+def pv_visualize_boundary(cluster, u, colormap="inferno", movie_file="rotate.mp4",
                           n_frames=180, framerate=30, window_size=(1280, 960), zoom = 2.0):
     '''
     Visualizes the MFS solution on the boundary of a dielectric sphere cluster
