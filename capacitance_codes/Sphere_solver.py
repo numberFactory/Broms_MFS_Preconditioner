@@ -17,8 +17,12 @@ class gmres_counter(object):
         if self._disp:
             print('iter %3i\trk = %s' % (self.niter, str(rk)))
 
+#---------#
+# Kernels #
+#---------#
+
 @njit(fastmath=True)
-def G(x,y):
+def G_plate(x,y):
     """
     Fundamental solution to a sphere over a dielectric plane in 3D.
     
@@ -40,7 +44,7 @@ def G(x,y):
     #return (1/(4*np.pi))*(1/np.sqrt((x[0]-y[0])**2 + (x[1]-y[1])**2 + (x[2]-y[2])**2) - 1/np.sqrt((x[0]-y[0])**2 + (x[1]-y[1])**2 + (x[2]+y[2])**2))
 
 @njit(fastmath=True)
-def gradG(x,y):
+def gradG_plate(x,y):
     """
     Gradient of Fundamental solution to a sphere over a dielectric plane in 3D.
     
@@ -66,8 +70,29 @@ def gradG(x,y):
     grad_G[2] = (1/(4*np.pi))*((-1.0*(x[2]-y[2]))/denom_1 + (x[2]+y[2])/denom_2)
     return grad_G
 
+@njit(fastmath=True)
+def G_free_space(x, y):
+    dx = x[0] - y[0]
+    dy = x[1] - y[1]
+    dz = x[2] - y[2]
+    r = np.sqrt(dx * dx + dy * dy + dz * dz)
+    return 1.0 / (4.0 * np.pi * r)
+
+@njit(fastmath=True)
+def gradG_fast_free_space(x,y):
+    grad_G = np.zeros(3)
+    denom_1 = np.sqrt((x[0]-y[0])**2 + (x[1]-y[1])**2 + (x[2]-y[2])**2)**3
+    grad_G[0] = (1/(4*np.pi))*(-1.0*(x[0]-y[0]))/denom_1
+    grad_G[1] = (1/(4*np.pi))*(-1.0*(x[1]-y[1]))/denom_1
+    grad_G[2] = (1/(4*np.pi))*(-1.0*(x[2]-y[2]))/denom_1
+    return grad_G
+
+#---------------------------#
+# meshing + Preconditioning # Plan to break this into two files, one for meshing and one for preconditioning
+#---------------------------#
+
 @njit(parallel=True)
-def dirInteractionMatrixBuilder(xi,yj):
+def dirInteractionMatrixBuilder(xi,yj,G):
     '''
     Builds the interaction matrix between the collocation nodes (x) in particle i and source nodes (y) in particle j
 
@@ -91,7 +116,7 @@ def dirInteractionMatrixBuilder(xi,yj):
     return S
 
 @njit(parallel=True)
-def neuInteractionMatrixBuilder(xi,yj,n):
+def neuInteractionMatrixBuilder(xi,yj,n, gradG):
     '''
     Builds the interaction matrix between the collocation nodes (x) in particle i and source nodes (y) in particle j
 
@@ -116,7 +141,7 @@ def neuInteractionMatrixBuilder(xi,yj,n):
             S[i,j] = np.dot(gradG(xi[i,:],yj[j,:]),n[i,:])
     return S
 
-def buildLinearSystem(U0, cluster, precon = True, eps = 1e-3, bcs = (1.0,0.0), verbose = False):
+def buildLinearSystem(U0, cluster, G=None, gradG=None, precon = True, eps = 1e-3, bcs = (1.0,0.0), verbose = False):
     '''
     Constructs linear system used to solve MFS solution to dielectric spheres.
 
@@ -142,11 +167,15 @@ def buildLinearSystem(U0, cluster, precon = True, eps = 1e-3, bcs = (1.0,0.0), v
             print("Building Linear System...", end='\r')
         for j in range(P):
             if bcs[0] != 0.0:
-                S_dirichlet = dirInteractionMatrixBuilder(cluster.get_collocations(j), cluster.get_sources(j))
+                if G is None:
+                    G = G_plate
+                S_dirichlet = dirInteractionMatrixBuilder(cluster.get_collocations(j), cluster.get_sources(j), G)
             else:
                 S_dirichlet = np.zeros((m,n))
             if bcs[1] !=0.0:
-                S_neumann = neuInteractionMatrixBuilder(cluster.get_collocations(j), cluster.get_sources(j), cluster.get_normal_vectors(j))
+                if gradG is None:
+                    gradG = gradG_plate
+                S_neumann = neuInteractionMatrixBuilder(cluster.get_collocations(j), cluster.get_sources(j), cluster.get_normal_vectors(j), gradG)
             else:
                 S_neumann = np.zeros((m,n))
             S = bcs[0] * S_dirichlet + bcs[1] * S_neumann
@@ -159,11 +188,11 @@ def buildLinearSystem(U0, cluster, precon = True, eps = 1e-3, bcs = (1.0,0.0), v
                     eta[i*m:(i+1)*m] = U0(cluster.get_collocations(i))
                     continue
                 if bcs[0] != 0.0:
-                    S_dirichlet = dirInteractionMatrixBuilder(cluster.get_collocations(i), cluster.get_sources(j))
+                    S_dirichlet = dirInteractionMatrixBuilder(cluster.get_collocations(i), cluster.get_sources(j), G)
                 else:
                     S_dirichlet = np.zeros((m,n))
                 if bcs[1] !=0.0:
-                    S_neumann = neuInteractionMatrixBuilder(cluster.get_collocations(i), cluster.get_sources(j), cluster.get_normal_vectors(i)) # need normal derivative at collocations
+                    S_neumann = neuInteractionMatrixBuilder(cluster.get_collocations(i), cluster.get_sources(j), cluster.get_normal_vectors(i),gradG) # need normal derivative at collocations
                 else:
                     S_neumann = np.zeros((m,n))
                 S = bcs[0] * S_dirichlet + bcs[1] * S_neumann
@@ -180,11 +209,15 @@ def buildLinearSystem(U0, cluster, precon = True, eps = 1e-3, bcs = (1.0,0.0), v
         for i in range(P):
             for j in range(P):
                 if bcs[0] != 0.0:
-                    S_dirichlet = dirInteractionMatrixBuilder(cluster.get_collocations(i), cluster.get_sources(j))
+                    if G is None:
+                        G = G_plate
+                    S_dirichlet = dirInteractionMatrixBuilder(cluster.get_collocations(i), cluster.get_sources(j), G)
                 else:
                     S_dirichlet = np.zeros((m,n))
                 if bcs[1] !=0.0:
-                    S_neumann = neuInteractionMatrixBuilder(cluster.get_collocations(i), cluster.get_sources(j), cluster.get_normal_vectors(i)) # need normal derivative at collocations
+                    if gradG is None:
+                        gradG = gradG_plate
+                    S_neumann = neuInteractionMatrixBuilder(cluster.get_collocations(i), cluster.get_sources(j), cluster.get_normal_vectors(i), gradG) # need normal derivative at collocations
                 else:
                     S_neumann = np.zeros((m,n))
                 S = bcs[0] * S_dirichlet + bcs[1] * S_neumann
@@ -198,6 +231,10 @@ def buildLinearSystem(U0, cluster, precon = True, eps = 1e-3, bcs = (1.0,0.0), v
         "eta": eta,
         "S_daggers": S_daggers
     }
+
+#---------#
+# Solvers #
+#---------#
 
 def solveForWeights(A, eta, method = "MGLS", eps =1e-3, verbose=False):
     '''
@@ -268,7 +305,7 @@ def solveForWeights(A, eta, method = "MGLS", eps =1e-3, verbose=False):
                 print("Weights solved.              ", end='\n')
     return alpha
 
-def mfsSolver(geo_file, delta, eps, U0, precon, method, x_div, y_div=None, t_div=None, bc = (1.0, 0), verbose=False):
+def mfsSolver(geo_file, delta, eps, U0, precon, method, x_div, y_div=None, t_div=None, G=None, gradG=None, bc = (1.0, 0), verbose=False):
     '''
     Constructs linear system used to solve MFS solution to dielectric spheres.
 
@@ -302,7 +339,7 @@ def mfsSolver(geo_file, delta, eps, U0, precon, method, x_div, y_div=None, t_div
     sim.build_spheres(x_div, y_div, t_div, delta)
         
     # Get Linear Systems
-    sys = buildLinearSystem(U0, sim, precon, eps, bc, verbose)
+    sys = buildLinearSystem(U0, sim, G, gradG, precon, eps, bc, verbose)
         
     # Solve Linear System
     alpha = solveForWeights(sys["A"], sys["eta"], method, eps, verbose)
@@ -313,6 +350,10 @@ def mfsSolver(geo_file, delta, eps, U0, precon, method, x_div, y_div=None, t_div
         "weights": alpha,
         "cluster": sim
     }
+
+#----------------#
+# Post Processor #
+#----------------#
 
 def backoutWeights(gamma, S_daggers):
     '''
@@ -330,7 +371,7 @@ def backoutWeights(gamma, S_daggers):
     m = S_daggers[0].shape[1]
     return np.concatenate([S_daggers[j] @ gamma[j*m:(j+1)*m] for j in range(len(S_daggers))])
 
-def eval_u(cluster, alpha):
+def eval_u(cluster, alpha, G=G_plate):
     '''
     Constructs linear system used to solve MFS solution to dielectric spheres.
 
@@ -345,9 +386,56 @@ def eval_u(cluster, alpha):
     '''
     x = cluster.get_test_coord_array()
     y = np.concatenate([cluster.get_sources(i) for i in range(cluster.get_num_spheres())])
-    return dirInteractionMatrixBuilder(x, y) @ alpha
+    return dirInteractionMatrixBuilder(x, y, G) @ alpha
 
-def pv_visualize_boundary(cluster, u, colormap="inferno", movie_file="rotate.mp4",
+#--------------------#
+# Data Visualization #
+#--------------------#
+
+def pv_visualize_boundary(cluster, u, colormap="inferno", window_size=(1280, 960), show_edges=False):
+    '''
+    Displays an interactive PyVista window of the MFS solution on the boundary
+    of a sphere cluster.
+
+    Courtesy of medium Gemini Neon
+
+    Parameters
+    ----------
+    cluster : object
+        Sphere cluster providing get_face_array() and get_test_coord_array().
+    u : ndarray
+        Solution values at the test points (one per mesh point).
+    colormap : str
+        Matplotlib colormap name.
+    window_size : tuple of int
+        Window resolution in pixels.
+    show_edges : bool
+        If True, overlays the triangle mesh wireframe.
+
+    Returns
+    -------
+    mesh : pyvista.PolyData
+        The boundary mesh with 'u' stored as point data.
+    '''
+    faces = cluster.get_face_array().astype(np.int64)
+    pv_faces = np.hstack([np.full((faces.shape[0], 1), 3, dtype=np.int64), faces]).ravel()
+    mesh = pv.PolyData(cluster.get_test_coord_array(), pv_faces)
+    mesh.point_data['u'] = u
+
+    plotter = pv.Plotter(window_size=list(window_size))
+    plotter.add_mesh(
+        mesh,
+        scalars='u',
+        cmap=colormap,
+        smooth_shading=True,
+        show_edges=show_edges,
+    )
+    plotter.show_axes()
+    plotter.show()
+
+    return mesh
+
+def pv_movie_maker(cluster, u, colormap="inferno", movie_file="rotate.mp4",
                           n_frames=180, framerate=30, window_size=(1280, 960), zoom = 2.0):
     '''
     Visualizes the MFS solution on the boundary of a dielectric sphere cluster
@@ -410,13 +498,16 @@ def main():
     x_div_freq = 8
     t_div_freq = 11
     #geo_file = "Geometry\\1sphere.csv"
-    geo_file = "Geometry\\Profiling_tests\\profiling_test_6.csv"
+    geo_file = "Geometry\\Profiling_tests\\profiling_test_1.csv"
     save_sys = False
     eps = 1e-5 #1e-5 # Desired level of accuracy
     offset = 0.85
     U0 = lambda x: -1.0 * x[:,2]
+    FS = G_plate
+    gradFS = gradG_plate
 
-    pc_results = mfsSolver(geo_file, offset, eps, U0, True, "GMRES", x_div_freq, t_div=t_div_freq, verbose=True)
+    pc_results = mfsSolver(geo_file, offset, eps, U0, True, "GMRES", x_div_freq, t_div=t_div_freq, G=FS, gradG=gradFS, bc= (1, 0), verbose=True)
+    #pc_results = mfsSolver(geo_file, offset, eps, U0, True, "GMRES", x_div_freq, t_div=t_div_freq, verbose=True)
     #ls_results = mfsSolver(geo_file, offset, eps, U0, False, "SVD", x_div_freq, t_div=t_div_freq, verbose=True)
     #qr_results = mfsSolver(geo_file, offset, eps, U0, False, "LSQR", x_div_freq, t_div=t_div_freq, verbose=True)
     #mr_results = mfsSolver(geo_file, offset, eps, U0, False, "LSMR", x_div_freq, t_div=t_div_freq, verbose=True)
@@ -428,12 +519,12 @@ def main():
     alpha_pc = pc_results["weights"]
     #alpha_ls = ls_results["weights"]
 
-    u_approx = eval_u(sim, alpha_pc)
+    u_approx = eval_u(sim, alpha_pc, G=FS)
     u_exact = U0(sim.get_test_coord_array())
     u_err = np.abs(u_approx-u_exact)/np.abs(u_exact)
 
-    #mesh = pv_visualize_boundary(sim, u_err, movie_file="sol.mp4", n_frames = 360, zoom = 1.5)
-    mesh = pv_visualize_boundary(sim, u_err, movie_file=None)
+    #mesh = pv_movie_maker(sim, u_err, movie_file="sol.mp4", n_frames = 360, zoom = 1.5)
+    mesh = pv_visualize_boundary(sim, u_err)
     # pv_visualize_boundary(sim, u_err)
 
 if __name__ == '__main__':

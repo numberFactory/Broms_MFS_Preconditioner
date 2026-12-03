@@ -2,57 +2,6 @@ import numpy as np
 from icosphere import icosphere
 from numba import njit
 
-@njit(fastmath=True)
-def scaleShiftSphere(coords, center, r):
-    '''
-    Takes coordinates of icosphere and scales them
-
-    Parameters
-    ----------
-    coords : ndarry of shape (n,3)
-        points on an icosphere centered at the origin
-    r : float
-        value to scale sphere by
-    center: ndarray of shape (3,)
-        Point to shift center to
-
-    Returns
-    -------
-    output is defined implicitly, but it's the points of the sphere centered at center and scaled by r
-
-    '''
-    return coords*r+center
-
-def geometryReader(filename, verbose = False):
-    '''
-    Reads a geometry file that defines locations and radii of each sphere being simulated. Data should be 
-    listed as a tuple x_0,y_0,z_0,r. 
-
-    Parameters
-    ----------
-    x_0,y_0,z_0 : float
-        Cartesian coordinates of center of sphere
-    r : float
-        Radius of sphere
-    filename : String
-        path to geometry file
-    verbose : bool
-        Set True if you want verbose mode
-
-    returns
-    -------
-    centers : ndarray of shape ()
-
-    radii : ndarray of shape ()
-
-    '''
-    if verbose:
-        print(f"Reading {filename}")
-    spheres = np.loadtxt(filename, delimiter=',')
-    centers = spheres[:,:3]
-    radii = spheres[:,3]
-    return centers, radii
-
 class SphereCluster:
     def __init__(self, filename = None):
         self.centers = []
@@ -112,3 +61,59 @@ class SphereCluster:
 
     def get_normal_vectors(self, which_sphere):
         return self.normal_vecs[which_sphere]
+
+
+#------------------#
+# Helper functions #
+#------------------#
+
+@njit(fastmath=True)
+def scaleShiftSphere(coords, center, r):
+    '''
+    Takes coordinates of icosphere and scales them
+
+    Parameters
+    ----------
+    coords : ndarry of shape (n,3)
+        points on an icosphere centered at the origin
+    r : float
+        value to scale sphere by
+    center: ndarray of shape (3,)
+        Point to shift center to
+
+    Returns
+    -------
+    output is defined implicitly, but it's the points of the sphere centered at center and scaled by r
+
+    '''
+    return coords*r+center
+
+def geometryReader(filename, verbose = False):
+    '''
+    Reads a geometry file that defines locations and radii of each sphere being simulated. Data should be 
+    listed as a tuple x_0,y_0,z_0,r. 
+
+    Parameters
+    ----------
+    x_0,y_0,z_0 : float
+        Cartesian coordinates of center of sphere
+    r : float
+        Radius of sphere
+    filename : String
+        path to geometry file
+    verbose : bool
+        Set True if you want verbose mode
+
+    returns
+    -------
+    centers : ndarray of shape ()
+
+    radii : ndarray of shape ()
+
+    '''
+    if verbose:
+        print(f"Reading {filename}")
+    spheres = np.loadtxt(filename, delimiter=',')
+    centers = spheres[:,:3]
+    radii = spheres[:,3]
+    return centers, radii
