@@ -116,7 +116,7 @@ def dirInteractionMatrixBuilder(xi,yj,G):
     return S
 
 @njit(parallel=True)
-def neuInteractionMatrixBuilder(xi,yj,n, gradG):
+def neuInteractionMatrixBuilder(xi,yj,nrm, gradG):
     '''
     Builds the interaction matrix between the collocation nodes (x) in particle i and source nodes (y) in particle j
 
@@ -138,7 +138,7 @@ def neuInteractionMatrixBuilder(xi,yj,n, gradG):
     S = np.zeros((n,m))
     for i in prange(n):
         for j in range(m):
-            S[i,j] = np.dot(gradG(xi[i,:],yj[j,:]),n[i,:])
+            S[i,j] = np.dot(gradG(xi[i,:],yj[j,:]),nrm[i,:])
     return S
 
 def buildLinearSystem(U0, cluster, G=None, gradG=None, precon = True, eps = 1e-3, bcs = (1.0,0.0), verbose = False):
@@ -275,13 +275,13 @@ def buildElastSystem(Q, cluster, G=None, gradG=None, precon = True, eps = 1e-3, 
                 S_neumann = np.zeros((m,n))
             S = bcs[0] * S_dirichlet + bcs[1] * S_neumann
             S_L = S @ (I - L) + L_r
+            eta[j*m:(j+1)*m] -= (Q[j]/n) * S.sum(axis=1)
             [U,D,V] = np.linalg.svd(S_L, full_matrices=False)
             keep = D > eps * D[0] # check to make sure this is what they actually did in the paper
             S_dagger = ((V[keep, :]).T * 1/D[keep]) @ U[:, keep].T
             S_daggers.append(S_dagger)
             for i in range(P):
                 if i == j:
-                    eta[i*m:(i+1)*m] = Q[i]
                     continue
                 if bcs[0] != 0.0:
                     S_dirichlet = dirInteractionMatrixBuilder(cluster.get_collocations(i), cluster.get_sources(j), G)
@@ -292,6 +292,7 @@ def buildElastSystem(Q, cluster, G=None, gradG=None, precon = True, eps = 1e-3, 
                 else:
                     S_neumann = np.zeros((m,n))
                 S = bcs[0] * S_dirichlet + bcs[1] * S_neumann
+                eta[i*m:(i+1)*m] -= (Q[j]/n) * S.sum(axis=1)
                 A[i*m:(i+1)*m,j*m:(j+1)*m] =  S @ (I-L) @ S_dagger
         if verbose:
             print("Linear System Built.           ", end='\n')
@@ -318,10 +319,10 @@ def buildElastSystem(Q, cluster, G=None, gradG=None, precon = True, eps = 1e-3, 
                 else:
                     S_neumann = np.zeros((m,n))
                 S = bcs[0] * S_dirichlet + bcs[1] * S_neumann
+                eta[i*m:(i+1)*m] -= (Q[j]/n) * S.sum(axis=1)
                 A[i*m:(i+1)*m,j*m:(j+1)*m] = S @ (I - L)
                 if i == j:
                     A[i*m:(i+1)*m,j*m:(j+1)*m] += L_r
-                    eta[i*m:(i+1)*m] = Q[i] # check this
         if verbose:
             print("Linear System Built.           ", end='\n')
     return {
@@ -533,7 +534,7 @@ def eval_u_cap(cluster, alpha, G=G_plate):
     y = np.concatenate([cluster.get_sources(i) for i in range(cluster.get_num_spheres())])
     return dirInteractionMatrixBuilder(x, y, G) @ alpha
 
-def eval_u_elast(cluster, alpha, G=G_plate, test_sphere_ids=None):
+def eval_u_elast(cluster, alpha, Q, G=G_plate, test_sphere_ids=None):
     '''
     Written by Claude Sonnet, medium thinking
 
@@ -546,20 +547,18 @@ def eval_u_elast(cluster, alpha, G=G_plate, test_sphere_ids=None):
         by sphere with an equal count per sphere (check this against SphereCluster).
     '''
     P = cluster.get_num_spheres()
-    y = np.concatenate([cluster.get_sources(i) for i in range(P)])
     n = cluster.get_sources(0).shape[0]
-
+    y = np.concatenate([cluster.get_sources(i) for i in range(P)])
     a = alpha.reshape(P, n)
-    means = a.mean(axis=1)                  # L alpha_j, per sphere
-    a_centered = (a - means[:, None]).ravel()   # (I - L) alpha_j, per sphere
-
+    means = a.mean(axis=1)
+    # effective strengths: (I-L) alpha + alpha0, which sum to Q on each sphere
+    a_eff = a - means[:, None] + (np.asarray(Q, float) / n)[:, None]
     x = cluster.get_test_coord_array()
-    u = dirInteractionMatrixBuilder(x, y, G) @ a_centered
-
+    u = dirInteractionMatrixBuilder(x, y, G) @ a_eff.ravel()
+    phi = -means                      # eq. (41)
     if test_sphere_ids is None:
         test_sphere_ids = np.repeat(np.arange(P), x.shape[0] // P)
-    u += means[test_sphere_ids]             # L_r alpha_i on sphere i
-    return u
+    return u, phi, test_sphere_ids
 
 #--------------------#
 # Data Visualization #
@@ -696,12 +695,14 @@ def main():
 
     #u_approx = eval_u_cap(sim, alpha_pc, G=FS)
     #u_exact = U0(sim.get_test_coord_array()) # for Cap problem
-    u_approx = eval_u_elast(sim, alpha_pc, G=FS)
+    #u_err = np.abs(u_approx-u_exact)/np.abs(u_exact)
+    
     u_exact = 1 # for elastance problem
-    u_err = np.abs(u_approx-u_exact)/np.abs(u_exact)
-
+    u_approx, phi, ids = eval_u_elast(sim, alpha_pc, Q, G=FS)
+    u_err = np.abs(u_approx - phi[ids]) / np.abs(phi[ids])
+    
     #mesh = pv_movie_maker(sim, u_err, movie_file="sol.mp4", n_frames = 360, zoom = 1.5)
-    mesh = pv_visualize_boundary(sim, u_approx)
+    mesh = pv_visualize_boundary(sim, u_err)
     # pv_visualize_boundary(sim, u_err)
 
 if __name__ == '__main__':
