@@ -232,6 +232,104 @@ def buildLinearSystem(U0, cluster, G=None, gradG=None, precon = True, eps = 1e-3
         "S_daggers": S_daggers
     }
 
+def buildElastSystem(Q, cluster, G=None, gradG=None, precon = True, eps = 1e-3, bcs = (1.0,0.0), verbose = False):
+    '''
+    Constructs linear system used to solve MFS solution to dielectric spheres.
+
+    Parameters
+    ----------
+    U0 : 
+    cluster : 
+    precon : 
+    eps : 
+    verbose : 
+
+    Returns
+    -------
+    
+    '''
+    P = cluster.get_num_spheres()
+    m, n = cluster.get_collocations(0).shape[0], cluster.get_sources(0).shape[0]
+    S_daggers = []  
+    L = 1/n*np.ones((n,n)) # check m vs n
+    I = np.eye(n)
+    L_r = 1/n*np.ones((m,n)) # check m vs n
+    if precon:
+        A = np.eye(P*m)
+        eta = np.zeros((P*m,))
+        if verbose:
+            print("Building Linear System...", end='\r')
+        # Build S_L
+        for j in range(P):
+            if bcs[0] != 0.0:
+                if G is None:
+                    G = G_plate
+                S_dirichlet = dirInteractionMatrixBuilder(cluster.get_collocations(j), cluster.get_sources(j), G)
+            else:
+                S_dirichlet = np.zeros((m,n))
+            if bcs[1] !=0.0:
+                if gradG is None:
+                    gradG = gradG_plate
+                S_neumann = neuInteractionMatrixBuilder(cluster.get_collocations(j), cluster.get_sources(j), cluster.get_normal_vectors(j), gradG)
+            else:
+                S_neumann = np.zeros((m,n))
+            S = bcs[0] * S_dirichlet + bcs[1] * S_neumann
+            S_L = S @ (I - L) + L_r
+            [U,D,V] = np.linalg.svd(S_L, full_matrices=False)
+            keep = D > eps * D[0] # check to make sure this is what they actually did in the paper
+            S_dagger = ((V[keep, :]).T * 1/D[keep]) @ U[:, keep].T
+            S_daggers.append(S_dagger)
+            for i in range(P):
+                if i == j:
+                    eta[i*m:(i+1)*m] = Q[i]
+                    continue
+                if bcs[0] != 0.0:
+                    S_dirichlet = dirInteractionMatrixBuilder(cluster.get_collocations(i), cluster.get_sources(j), G)
+                else:
+                    S_dirichlet = np.zeros((m,n))
+                if bcs[1] !=0.0:
+                    S_neumann = neuInteractionMatrixBuilder(cluster.get_collocations(i), cluster.get_sources(j), cluster.get_normal_vectors(i),gradG) # need normal derivative at collocations
+                else:
+                    S_neumann = np.zeros((m,n))
+                S = bcs[0] * S_dirichlet + bcs[1] * S_neumann
+                A[i*m:(i+1)*m,j*m:(j+1)*m] =  S @ (I-L) @ S_dagger
+        if verbose:
+            print("Linear System Built.           ", end='\n')
+
+    else:
+        P = cluster.get_num_spheres()
+        m, n = cluster.get_collocations(0).shape[0], cluster.get_sources(0).shape[0]
+        A = np.zeros((P*m,P*n))
+        eta = np.zeros((P*m,))
+        if verbose:
+            print("Building Linear System...", end='\r')
+        for i in range(P):
+            for j in range(P):
+                if bcs[0] != 0.0:
+                    if G is None:
+                        G = G_plate
+                    S_dirichlet = dirInteractionMatrixBuilder(cluster.get_collocations(i), cluster.get_sources(j), G)
+                else:
+                    S_dirichlet = np.zeros((m,n))
+                if bcs[1] !=0.0:
+                    if gradG is None:
+                        gradG = gradG_plate
+                    S_neumann = neuInteractionMatrixBuilder(cluster.get_collocations(i), cluster.get_sources(j), cluster.get_normal_vectors(i), gradG) # need normal derivative at collocations
+                else:
+                    S_neumann = np.zeros((m,n))
+                S = bcs[0] * S_dirichlet + bcs[1] * S_neumann
+                A[i*m:(i+1)*m,j*m:(j+1)*m] = S @ (I - L)
+                if i == j:
+                    A[i*m:(i+1)*m,j*m:(j+1)*m] += L_r
+                    eta[i*m:(i+1)*m] = Q[i] # check this
+        if verbose:
+            print("Linear System Built.           ", end='\n')
+    return {
+        "A": A,
+        "eta": eta,
+        "S_daggers": S_daggers
+    }
+
 #---------#
 # Solvers #
 #---------#
@@ -269,17 +367,17 @@ def solveForWeights(A, eta, method = "MGLS", eps =1e-3, verbose=False):
         case "GMRES":
             # Accepts a linear operator or square matrix A, call GMRES_MAT for non-square systems
             counter = gmres_counter(verbose)
-            alpha, exit_code = gmres(A, eta, callback=counter)
+            alpha, exit_code = gmres(A, eta, callback=counter, callback_type="legacy")
             if verbose:
                 print("Weights solved.              ", end='\n')
                 print(f"GMRES Converged in {counter.niter} steps")
         case "GMRES_MAT":
             if A.shape[0] == A.shape[1]:
                 counter = gmres_counter(verbose)
-                alpha, exit_code = gmres(A.T @ A, A.T @ eta, callback=counter)
+                alpha, exit_code = gmres(A.T @ A, A.T @ eta, callback=counter, callback_type="legacy")
             else:
                 counter = gmres_counter(verbose)
-                alpha, exit_code = gmres(A, eta, callback=counter)
+                alpha, exit_code = gmres(A, eta, callback=counter, callback_type="legacy")
             if verbose:
                 print("Weights solved.              ", end='\n')
         case "LSQR":
@@ -305,7 +403,7 @@ def solveForWeights(A, eta, method = "MGLS", eps =1e-3, verbose=False):
                 print("Weights solved.              ", end='\n')
     return alpha
 
-def mfsSolver(geo_file, delta, eps, U0, precon, method, x_div, y_div=None, t_div=None, G=None, gradG=None, bc = (1.0, 0), verbose=False):
+def mfsCapSolver(geo_file, delta, eps, U0, precon, method, x_div, y_div=None, t_div=None, G=None, gradG=None, bc = (1.0, 0), verbose=False):
     '''
     Constructs linear system used to solve MFS solution to dielectric spheres.
 
@@ -341,6 +439,53 @@ def mfsSolver(geo_file, delta, eps, U0, precon, method, x_div, y_div=None, t_div
     # Get Linear Systems
     sys = buildLinearSystem(U0, sim, G, gradG, precon, eps, bc, verbose)
         
+    # Solve Linear System
+    alpha = solveForWeights(sys["A"], sys["eta"], method, eps, verbose)
+    if precon:
+        alpha = backoutWeights(alpha, sys["S_daggers"])
+
+    return {
+        "weights": alpha,
+        "cluster": sim
+    }
+
+def mfsElastSolver(geo_file, delta, eps, Q, precon, method, x_div, y_div=None, t_div=None, G=None, gradG=None, bc = (1.0, 0), verbose=False):
+    '''
+    Constructs linear system used to solve MFS solution to dielectric spheres.
+
+    Parameters
+    ----------
+    geo_file : string
+
+
+
+    delta : float
+    eps : float
+    U0 : 
+    precon : bool
+    method : stirng
+    x_div : int
+    y_div : int
+    t_div : int
+    verbose : bool
+    
+    Returns
+    -------
+ 
+    '''
+    print("This doesn't work yet")
+    if y_div is None:
+        y_div = x_div - 1
+    if t_div is None:
+        t_div = x_div - 1
+    
+    # Define Geometry
+    sim = SphereCluster(geo_file)
+    sim.build_spheres(x_div, y_div, t_div, delta)
+        
+    # Get Linear Systems
+    sys = buildElastSystem(Q, sim, G, gradG, precon, eps, bc, verbose)
+    
     # Solve Linear System
     alpha = solveForWeights(sys["A"], sys["eta"], method, eps, verbose)
     if precon:
@@ -503,14 +648,16 @@ def main():
     eps = 1e-5 #1e-5 # Desired level of accuracy
     offset = 0.85
     U0 = lambda x: -1.0 * x[:,2]
+    Q = [1, 1]
     FS = G_plate
     gradFS = gradG_plate
 
-    pc_results = mfsSolver(geo_file, offset, eps, U0, True, "GMRES", x_div_freq, t_div=t_div_freq, G=FS, gradG=gradFS, bc= (1, 0), verbose=True)
-    #pc_results = mfsSolver(geo_file, offset, eps, U0, True, "GMRES", x_div_freq, t_div=t_div_freq, verbose=True)
-    #ls_results = mfsSolver(geo_file, offset, eps, U0, False, "SVD", x_div_freq, t_div=t_div_freq, verbose=True)
-    #qr_results = mfsSolver(geo_file, offset, eps, U0, False, "LSQR", x_div_freq, t_div=t_div_freq, verbose=True)
-    #mr_results = mfsSolver(geo_file, offset, eps, U0, False, "LSMR", x_div_freq, t_div=t_div_freq, verbose=True)
+    pc_results = mfsElastSolver(geo_file, offset, eps, Q, True, "GMRES", x_div_freq, t_div=t_div_freq, G=FS, gradG=gradFS, bc= (1, 0), verbose=True)
+    #pc_results = mfsCapSolver(geo_file, offset, eps, U0, True, "GMRES", x_div_freq, t_div=t_div_freq, G=FS, gradG=gradFS, bc= (1, 0), verbose=True)
+    #pc_results = mfsCapSolver(geo_file, offset, eps, U0, True, "GMRES", x_div_freq, t_div=t_div_freq, verbose=True)
+    #ls_results = mfsCapSolver(geo_file, offset, eps, U0, False, "SVD", x_div_freq, t_div=t_div_freq, verbose=True)
+    #qr_results = mfsCapSolver(geo_file, offset, eps, U0, False, "LSQR", x_div_freq, t_div=t_div_freq, verbose=True)
+    #mr_results = mfsCapSolver(geo_file, offset, eps, U0, False, "LSMR", x_div_freq, t_div=t_div_freq, verbose=True)
         
     #ls_results = mfsSolver(geo_file, offset, eps, U0, False, "LSMR", x_div_freq, t_div=t_div_freq, verbose=True)
 
@@ -520,7 +667,8 @@ def main():
     #alpha_ls = ls_results["weights"]
 
     u_approx = eval_u(sim, alpha_pc, G=FS)
-    u_exact = U0(sim.get_test_coord_array())
+    u_exact = 1 # for elastance problem
+    #u_exact = U0(sim.get_test_coord_array()) # for Cap problem
     u_err = np.abs(u_approx-u_exact)/np.abs(u_exact)
 
     #mesh = pv_movie_maker(sim, u_err, movie_file="sol.mp4", n_frames = 360, zoom = 1.5)
