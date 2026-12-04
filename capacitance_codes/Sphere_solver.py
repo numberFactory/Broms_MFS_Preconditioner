@@ -516,7 +516,7 @@ def backoutWeights(gamma, S_daggers):
     m = S_daggers[0].shape[1]
     return np.concatenate([S_daggers[j] @ gamma[j*m:(j+1)*m] for j in range(len(S_daggers))])
 
-def eval_u(cluster, alpha, G=G_plate):
+def eval_u_cap(cluster, alpha, G=G_plate):
     '''
     Constructs linear system used to solve MFS solution to dielectric spheres.
 
@@ -532,6 +532,34 @@ def eval_u(cluster, alpha, G=G_plate):
     x = cluster.get_test_coord_array()
     y = np.concatenate([cluster.get_sources(i) for i in range(cluster.get_num_spheres())])
     return dirInteractionMatrixBuilder(x, y, G) @ alpha
+
+def eval_u_elast(cluster, alpha, G=G_plate, test_sphere_ids=None):
+    '''
+    Written by Claude Sonnet, medium thinking
+
+    Potential on the boundary for the elastance system:
+        u = S (I - L) alpha + L_r alpha
+    i.e. the same operator that buildElastSystem enforces.
+
+    test_sphere_ids : int array, one entry per test point, giving the sphere
+        each test point lies on. If None, assumes the test points are ordered
+        by sphere with an equal count per sphere (check this against SphereCluster).
+    '''
+    P = cluster.get_num_spheres()
+    y = np.concatenate([cluster.get_sources(i) for i in range(P)])
+    n = cluster.get_sources(0).shape[0]
+
+    a = alpha.reshape(P, n)
+    means = a.mean(axis=1)                  # L alpha_j, per sphere
+    a_centered = (a - means[:, None]).ravel()   # (I - L) alpha_j, per sphere
+
+    x = cluster.get_test_coord_array()
+    u = dirInteractionMatrixBuilder(x, y, G) @ a_centered
+
+    if test_sphere_ids is None:
+        test_sphere_ids = np.repeat(np.arange(P), x.shape[0] // P)
+    u += means[test_sphere_ids]             # L_r alpha_i on sphere i
+    return u
 
 #--------------------#
 # Data Visualization #
@@ -648,7 +676,7 @@ def main():
     eps = 1e-5 #1e-5 # Desired level of accuracy
     offset = 0.85
     U0 = lambda x: -1.0 * x[:,2]
-    Q = [1, 1]
+    Q = [1, 5]
     FS = G_plate
     gradFS = gradG_plate
 
@@ -666,13 +694,14 @@ def main():
     alpha_pc = pc_results["weights"]
     #alpha_ls = ls_results["weights"]
 
-    u_approx = eval_u(sim, alpha_pc, G=FS)
-    u_exact = 1 # for elastance problem
+    #u_approx = eval_u_cap(sim, alpha_pc, G=FS)
     #u_exact = U0(sim.get_test_coord_array()) # for Cap problem
+    u_approx = eval_u_elast(sim, alpha_pc, G=FS)
+    u_exact = 1 # for elastance problem
     u_err = np.abs(u_approx-u_exact)/np.abs(u_exact)
 
     #mesh = pv_movie_maker(sim, u_err, movie_file="sol.mp4", n_frames = 360, zoom = 1.5)
-    mesh = pv_visualize_boundary(sim, u_err)
+    mesh = pv_visualize_boundary(sim, u_approx)
     # pv_visualize_boundary(sim, u_err)
 
 if __name__ == '__main__':
