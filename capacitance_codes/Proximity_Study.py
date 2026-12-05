@@ -20,7 +20,7 @@ def main():
     eps = 1e-5 #1e-5 # Desired level of accuracy
     offset = 0.85
     U0 = lambda x: 1 - x[:,2]
-    precon = lambda file : ss.mfsSolver(file, offset, eps, U0, True, "GMRES", x_div_freq, t_div=t_div_freq, verbose=False)
+    precon = lambda file : ss.mfsCapSolver(file, offset, eps, U0, True, "GMRES", x_div_freq, t_div=t_div_freq, verbose=False)
 
     # Loop through all items and read only files
     for file_path in dir_path.iterdir():
@@ -33,7 +33,7 @@ def main():
             alpha = results["weights"]
 
             # Evaluate solution at desired nodes
-            u_approx = ss.eval_u(sim, alpha)
+            u_approx = ss.eval_u_cap(sim, alpha)
             #u_exact = U0(sim.get_test_coord_array()) # Can run this if we need it
             #u_err = np.abs(u_approx-u_exact)/np.abs(u_exact)
 

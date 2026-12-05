@@ -679,8 +679,8 @@ def main():
     FS = G_plate
     gradFS = gradG_plate
 
-    pc_results = mfsElastSolver(geo_file, offset, eps, Q, True, "GMRES", x_div_freq, t_div=t_div_freq, G=FS, gradG=gradFS, bc= (1, 0), verbose=True)
-    #pc_results = mfsCapSolver(geo_file, offset, eps, U0, True, "GMRES", x_div_freq, t_div=t_div_freq, G=FS, gradG=gradFS, bc= (1, 0), verbose=True)
+    #pc_results = mfsElastSolver(geo_file, offset, eps, Q, True, "GMRES", x_div_freq, t_div=t_div_freq, G=FS, gradG=gradFS, bc= (1, 0), verbose=True)
+    pc_results = mfsCapSolver(geo_file, offset, eps, U0, True, "GMRES", x_div_freq, t_div=t_div_freq, G=FS, gradG=gradFS, bc= (1, 0), verbose=True)
     #pc_results = mfsCapSolver(geo_file, offset, eps, U0, True, "GMRES", x_div_freq, t_div=t_div_freq, verbose=True)
     #ls_results = mfsCapSolver(geo_file, offset, eps, U0, False, "SVD", x_div_freq, t_div=t_div_freq, verbose=True)
     #qr_results = mfsCapSolver(geo_file, offset, eps, U0, False, "LSQR", x_div_freq, t_div=t_div_freq, verbose=True)
@@ -693,13 +693,13 @@ def main():
     alpha_pc = pc_results["weights"]
     #alpha_ls = ls_results["weights"]
 
-    #u_approx = eval_u_cap(sim, alpha_pc, G=FS)
-    #u_exact = U0(sim.get_test_coord_array()) # for Cap problem
-    #u_err = np.abs(u_approx-u_exact)/np.abs(u_exact)
+    u_approx = eval_u_cap(sim, alpha_pc, G=FS)
+    u_exact = U0(sim.get_test_coord_array()) # for Cap problem
+    u_err = np.abs(u_approx-u_exact)/np.abs(u_exact)
     
-    u_exact = 1 # for elastance problem
-    u_approx, phi, ids = eval_u_elast(sim, alpha_pc, Q, G=FS)
-    u_err = np.abs(u_approx - phi[ids]) / np.abs(phi[ids])
+    #u_exact = 1 # for elastance problem
+    #u_approx, phi, ids = eval_u_elast(sim, alpha_pc, Q, G=FS)
+    #u_err = np.abs(u_approx - phi[ids]) / np.abs(phi[ids])
     
     #mesh = pv_movie_maker(sim, u_err, movie_file="sol.mp4", n_frames = 360, zoom = 1.5)
     mesh = pv_visualize_boundary(sim, u_err)
