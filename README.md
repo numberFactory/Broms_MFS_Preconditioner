@@ -14,9 +14,9 @@ Approach to solving the problem:
 
 A sample workflow using this library is the following:
 1. Create a sphereCluster geometry object.
-    sim = sphereCluster()
+    sim = SphereCluster()
 2. Call setter method to define geometry on cluster. Variety of predetermined geometries and geometry defining methods available.
-    sim.set_pairs(r,d)
+    sim.set_pair(r,d)
 3. Once geometry is build call build_spheres
     sim.build_spheres()
 4. Call builder function - buildElastSystem/buildCapSystem - to build the matrix system for Solver. A variety of parameters are available.
@@ -24,8 +24,8 @@ A sample workflow using this library is the following:
 5. Call solver function on sys. If preconditioned solveForWeights will return gamma (weights still need to be backed out)
     gamma = solveForWeights(sys)
 6. If preconditioner is used, call backoutWeights on gamma
-    alpha = backoutWeights(alpha, sys)
+    alpha = backoutWeights(gamma, sys)
 7. Call appropriate eval function - evalUElast/evalUCap - on cluster and alpha to evaluate u along boundaries of particles
-    u = evalUElast(cluster, alpha, Q)
+    u = evalUElast(sim, alpha, Q)
 8. Plot solution by passing cluster and u to visualizer function
-    pv_visualize_boundary(cluster, u)
+    pv_visualize_boundary(sim, u)

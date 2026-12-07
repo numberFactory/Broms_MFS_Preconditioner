@@ -335,7 +335,7 @@ def buildElastSystem(Q, cluster, G=None, gradG=None, precon = True, eps = 1e-3, 
 # Solvers #
 #---------#
 
-def solveForWeights(sys, method = "GMRES", eps =1e-3, verbose=False):
+def solveForWeights(sys, method = "GMRES", rtol = 1e-5, eps =1e-3, verbose=False):
     '''
     Constructs linear system used to solve MFS solution to dielectric spheres.
 
@@ -370,7 +370,7 @@ def solveForWeights(sys, method = "GMRES", eps =1e-3, verbose=False):
         case "GMRES":
             # Accepts a linear operator or square matrix A, call GMRES_MAT for non-square systems
             counter = gmres_counter(verbose)
-            alpha, exit_code = gmres(A, eta, callback=counter, callback_type="legacy")
+            alpha, exit_code = gmres(A, eta, rtol=rtol, callback=counter, callback_type="legacy")
             if verbose:
                 print("Weights solved.              ", end='\n')
                 print(f"GMRES Converged in {counter.niter} steps")
