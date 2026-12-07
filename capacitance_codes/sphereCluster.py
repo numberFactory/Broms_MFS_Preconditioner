@@ -21,6 +21,30 @@ class SphereCluster:
         self.num_spheres = len(self.radii)
         return 0
 
+    #def set_spheres_from_arrays(self, source_coords, collocation_coords, testing_coords, faces):
+
+    def set_sphere_over_wall(self,r,d):
+        '''
+        Defines geomretry for a single sphere over a conducting plate in free space
+        r - radius of sphere
+        d - distance from wall to sphere
+        '''
+        self.centers = np.array([[0,0,d+r]])
+        self.radii = np.array([r])
+        self.num_spheres = 1
+        return 0
+
+    def set_pair(self,r,d):
+        '''
+        Defines geometry for 2 spheres in free space
+        r - radius of spheres
+        d - distance between spheres (edge to edge)
+        '''
+        self.centers = np.array([[(d/2)+r,0,0], [(-d/2.0)-r,0,0]])
+        self.radii = np.array([r,r])
+        self.num_spheres = 2
+        return 0
+
     # Setters
     def build_spheres(self, x_freq, y_freq = None, t_freq = None, delta = .85):
         if y_freq is None:

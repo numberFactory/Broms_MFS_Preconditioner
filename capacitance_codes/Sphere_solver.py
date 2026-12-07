@@ -474,7 +474,6 @@ def mfsElastSolver(geo_file, delta, eps, Q, precon, method, x_div, y_div=None, t
     -------
  
     '''
-    print("This doesn't work yet")
     if y_div is None:
         y_div = x_div - 1
     if t_div is None:
@@ -564,31 +563,8 @@ def eval_u_elast(cluster, alpha, Q, G=G_plate, test_sphere_ids=None):
 # Data Visualization #
 #--------------------#
 
-def pv_visualize_boundary(cluster, u, colormap="inferno", window_size=(1280, 960), show_edges=False):
-    '''
-    Displays an interactive PyVista window of the MFS solution on the boundary
-    of a sphere cluster.
-
-    Courtesy of medium Gemini Neon
-
-    Parameters
-    ----------
-    cluster : object
-        Sphere cluster providing get_face_array() and get_test_coord_array().
-    u : ndarray
-        Solution values at the test points (one per mesh point).
-    colormap : str
-        Matplotlib colormap name.
-    window_size : tuple of int
-        Window resolution in pixels.
-    show_edges : bool
-        If True, overlays the triangle mesh wireframe.
-
-    Returns
-    -------
-    mesh : pyvista.PolyData
-        The boundary mesh with 'u' stored as point data.
-    '''
+def pv_visualize_boundary(cluster, u, colormap="inferno", window_size=(1280, 960),
+                          show_edges=False, title=None, scalar_title="u"):
     faces = cluster.get_face_array().astype(np.int64)
     pv_faces = np.hstack([np.full((faces.shape[0], 1), 3, dtype=np.int64), faces]).ravel()
     mesh = pv.PolyData(cluster.get_test_coord_array(), pv_faces)
@@ -601,11 +577,67 @@ def pv_visualize_boundary(cluster, u, colormap="inferno", window_size=(1280, 960
         cmap=colormap,
         smooth_shading=True,
         show_edges=show_edges,
+        scalar_bar_args=dict(
+            title=scalar_title,
+            vertical=True,
+            position_x=0.88,      # fraction of window width (left edge of bar)
+            position_y=0.15,      # fraction of window height (bottom edge of bar)
+            height=0.7,
+            width=0.06,
+            fmt="%.1e",
+            title_font_size=36,
+            label_font_size=30,
+        ),
     )
+    if title:
+        plotter.add_text(title, position="upper_edge", font_size=36)
     plotter.show_axes()
     plotter.show()
 
     return mesh
+
+# def pv_visualize_boundary(cluster, u, colormap="inferno", window_size=(1280, 960), show_edges=False):
+#     '''
+#     Displays an interactive PyVista window of the MFS solution on the boundary
+#     of a sphere cluster.
+
+#     Courtesy of medium Gemini Neon
+
+#     Parameters
+#     ----------
+#     cluster : object
+#         Sphere cluster providing get_face_array() and get_test_coord_array().
+#     u : ndarray
+#         Solution values at the test points (one per mesh point).
+#     colormap : str
+#         Matplotlib colormap name.
+#     window_size : tuple of int
+#         Window resolution in pixels.
+#     show_edges : bool
+#         If True, overlays the triangle mesh wireframe.
+
+#     Returns
+#     -------
+#     mesh : pyvista.PolyData
+#         The boundary mesh with 'u' stored as point data.
+#     '''
+#     faces = cluster.get_face_array().astype(np.int64)
+#     pv_faces = np.hstack([np.full((faces.shape[0], 1), 3, dtype=np.int64), faces]).ravel()
+#     mesh = pv.PolyData(cluster.get_test_coord_array(), pv_faces)
+#     mesh.point_data['u'] = u
+
+#     plotter = pv.Plotter(window_size=list(window_size))
+#     plotter.add_mesh(
+#         mesh,
+#         scalars='u',
+#         cmap=colormap,
+#         smooth_shading=True,
+#         show_edges=show_edges,
+#     )
+#     plotter.show_axes()
+#     plotter.show()
+
+#     return mesh
 
 def pv_movie_maker(cluster, u, colormap="inferno", movie_file="rotate.mp4",
                           n_frames=180, framerate=30, window_size=(1280, 960), zoom = 2.0):
