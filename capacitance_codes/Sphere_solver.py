@@ -141,7 +141,7 @@ def neuInteractionMatrixBuilder(xi,yj,nrm, gradG):
             S[i,j] = np.dot(gradG(xi[i,:],yj[j,:]),nrm[i,:])
     return S
 
-def buildLinearSystem(U0, cluster, G=None, gradG=None, precon = True, eps = 1e-3, bcs = (1.0,0.0), verbose = False):
+def buildCapSystem(U0, cluster, G=None, gradG=None, precon = True, eps = 1e-3, bcs = (1.0,0.0), verbose = False):
     '''
     Constructs linear system used to solve MFS solution to dielectric spheres.
 
@@ -335,7 +335,7 @@ def buildElastSystem(Q, cluster, G=None, gradG=None, precon = True, eps = 1e-3, 
 # Solvers #
 #---------#
 
-def solveForWeights(A, eta, method = "MGLS", eps =1e-3, verbose=False):
+def solveForWeights(sys, method = "GMRES", eps =1e-3, verbose=False):
     '''
     Constructs linear system used to solve MFS solution to dielectric spheres.
 
@@ -355,6 +355,8 @@ def solveForWeights(A, eta, method = "MGLS", eps =1e-3, verbose=False):
     -------
  
     '''
+    A = sys["A"]
+    eta = sys["eta"]
     if verbose:
             print("Solving for source weights...", end='\r')
     match method:
@@ -438,12 +440,12 @@ def mfsCapSolver(geo_file, delta, eps, U0, precon, method, x_div, y_div=None, t_
     sim.build_spheres(x_div, y_div, t_div, delta)
         
     # Get Linear Systems
-    sys = buildLinearSystem(U0, sim, G, gradG, precon, eps, bc, verbose)
+    sys = buildCapSystem(U0, sim, G, gradG, precon, eps, bc, verbose)
         
     # Solve Linear System
-    alpha = solveForWeights(sys["A"], sys["eta"], method, eps, verbose)
+    alpha = solveForWeights(sys, method, eps, verbose)
     if precon:
-        alpha = backoutWeights(alpha, sys["S_daggers"])
+        alpha = backoutWeights(alpha, sys)
 
     return {
         "weights": alpha,
@@ -487,9 +489,9 @@ def mfsElastSolver(geo_file, delta, eps, Q, precon, method, x_div, y_div=None, t
     sys = buildElastSystem(Q, sim, G, gradG, precon, eps, bc, verbose)
     
     # Solve Linear System
-    alpha = solveForWeights(sys["A"], sys["eta"], method, eps, verbose)
+    alpha = solveForWeights(sys, method, eps, verbose)
     if precon:
-        alpha = backoutWeights(alpha, sys["S_daggers"])
+        alpha = backoutWeights(alpha, sys)
 
     return {
         "weights": alpha,
@@ -500,7 +502,7 @@ def mfsElastSolver(geo_file, delta, eps, Q, precon, method, x_div, y_div=None, t
 # Post Processor #
 #----------------#
 
-def backoutWeights(gamma, S_daggers):
+def backoutWeights(gamma, sys):
     '''
     Constructs linear system used to solve MFS solution to dielectric spheres.
 
@@ -513,10 +515,11 @@ def backoutWeights(gamma, S_daggers):
     -------
  
     '''
+    S_daggers = sys["S_daggers"]
     m = S_daggers[0].shape[1]
     return np.concatenate([S_daggers[j] @ gamma[j*m:(j+1)*m] for j in range(len(S_daggers))])
 
-def eval_u_cap(cluster, alpha, G=G_plate):
+def evalUCap(cluster, alpha, G=G_plate):
     '''
     Constructs linear system used to solve MFS solution to dielectric spheres.
 
@@ -533,7 +536,7 @@ def eval_u_cap(cluster, alpha, G=G_plate):
     y = np.concatenate([cluster.get_sources(i) for i in range(cluster.get_num_spheres())])
     return dirInteractionMatrixBuilder(x, y, G) @ alpha
 
-def eval_u_elast(cluster, alpha, Q, G=G_plate, test_sphere_ids=None):
+def evalUElast(cluster, alpha, Q, G=G_plate, test_sphere_ids=None):
     '''
     Written by Claude Sonnet, medium thinking
 
@@ -725,12 +728,12 @@ def main():
     alpha_pc = pc_results["weights"]
     #alpha_ls = ls_results["weights"]
 
-    u_approx = eval_u_cap(sim, alpha_pc, G=FS)
+    u_approx = evalUCap(sim, alpha_pc, G=FS)
     u_exact = U0(sim.get_test_coord_array()) # for Cap problem
     u_err = np.abs(u_approx-u_exact)/np.abs(u_exact)
     
     #u_exact = 1 # for elastance problem
-    #u_approx, phi, ids = eval_u_elast(sim, alpha_pc, Q, G=FS)
+    #u_approx, phi, ids = evalUElast(sim, alpha_pc, Q, G=FS)
     #u_err = np.abs(u_approx - phi[ids]) / np.abs(phi[ids])
     
     #mesh = pv_movie_maker(sim, u_err, movie_file="sol.mp4", n_frames = 360, zoom = 1.5)
