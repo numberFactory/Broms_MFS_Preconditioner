@@ -1,3 +1,4 @@
+# This code simulates the elastance of two dielectric spheres hovering next to each other.
 import numpy as np
 import matplotlib.pyplot as plt
 from numba import njit, prange
@@ -8,14 +9,14 @@ import Sphere_solver as ss
 def main():
     # sim parameters
     offset = 0.85
-    eps = 1e-5 # Desired level of accuracy
-    rtol = 1e-5
-    x_div_freq = 5
-    t_div_freq = 22
+    eps = 1e-3 # Desired level of accuracy
+    rtol = 1e-9
+    x_div_freq = 8
+    t_div_freq = 50
     Q = np.array((1.0,1.0)) # Total charge on the sphere(s)
 
     # geometry Parameters
-    d = 1e-3
+    d = 1
     r = 1
 
     #Build Geometry
