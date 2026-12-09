@@ -30,7 +30,7 @@ def main():
     # Solve system
     gamma = ss.solveForWeights(sys, rtol=rtol, verbose=True)
     alpha = ss.backoutWeights(gamma, sys)
-    u = ss.evalUElast(sim, alpha, Q, G=ss.G_free_space)
+    sol = ss.evalUElast(sim, alpha, Q, G=ss.G_free_space)
 
     # # Calculate the exact solution
     C = getAnalyticC(r,d,300)
@@ -38,7 +38,7 @@ def main():
     
     #Calculate the error
     print(phi_exact)
-    phi_error = np.abs(u[0] - phi_exact[0])/np.abs(phi_exact[0]) # Of Q[1]=Q[2], phi[1]=phi[2]
+    phi_error = np.abs(sol["u"] - phi_exact[0])/np.abs(phi_exact[0]) # Of Q[1]=Q[2], phi[1]=phi[2]
     ss.pv_visualize_boundary(sim, phi_error, title=f"Gap = {d}")
 
 

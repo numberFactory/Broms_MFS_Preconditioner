@@ -19,7 +19,7 @@ def main():
     #sim, alpha, u = getNumericalPhi(d,r,phi)
 
     # Calculate the exact solution
-    C = getAnalyticC(r,d,9000)
+    C = getAnalyticC(r,d,100)
     phi_exact = phi(0)
     Q_exact = C*phi_exact
     print(C)
@@ -41,6 +41,7 @@ def main():
     plt.ylabel("Relative Error")
     plt.title("Numerical Total Charge Error")
     plt.show()
+
 ################################
 # Code to build exact solution #
 ################################

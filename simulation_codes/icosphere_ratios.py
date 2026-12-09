@@ -2,10 +2,10 @@ import numpy as np
 import matplotlib.pyplot as plt
 
 f = lambda n: 12 + 10 * (n**2 - 1)
-n = np.arange(2,14)
-m = np.arange(1,13)
+n = np.arange(2,30)
+m = np.arange(1,29)
 
-print(f(12)/f(11))
+print(f(24))
 
 theta = f(n)/f(m)
 

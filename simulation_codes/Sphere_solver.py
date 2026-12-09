@@ -560,7 +560,12 @@ def evalUElast(cluster, alpha, Q, G=G_plate, test_sphere_ids=None):
     phi = -means                      # eq. (41)
     if test_sphere_ids is None:
         test_sphere_ids = np.repeat(np.arange(P), x.shape[0] // P)
-    return u, phi, test_sphere_ids
+    results ={
+        "u": u,
+        "phi": phi,
+        "sphere_ids": test_sphere_ids
+    }
+    return results
 
 #--------------------#
 # Data Visualization #
@@ -598,49 +603,6 @@ def pv_visualize_boundary(cluster, u, colormap="inferno", window_size=(1280, 960
     plotter.show()
 
     return mesh
-
-# def pv_visualize_boundary(cluster, u, colormap="inferno", window_size=(1280, 960), show_edges=False):
-#     '''
-#     Displays an interactive PyVista window of the MFS solution on the boundary
-#     of a sphere cluster.
-
-#     Courtesy of medium Gemini Neon
-
-#     Parameters
-#     ----------
-#     cluster : object
-#         Sphere cluster providing get_face_array() and get_test_coord_array().
-#     u : ndarray
-#         Solution values at the test points (one per mesh point).
-#     colormap : str
-#         Matplotlib colormap name.
-#     window_size : tuple of int
-#         Window resolution in pixels.
-#     show_edges : bool
-#         If True, overlays the triangle mesh wireframe.
-
-#     Returns
-#     -------
-#     mesh : pyvista.PolyData
-#         The boundary mesh with 'u' stored as point data.
-#     '''
-#     faces = cluster.get_face_array().astype(np.int64)
-#     pv_faces = np.hstack([np.full((faces.shape[0], 1), 3, dtype=np.int64), faces]).ravel()
-#     mesh = pv.PolyData(cluster.get_test_coord_array(), pv_faces)
-#     mesh.point_data['u'] = u
-
-#     plotter = pv.Plotter(window_size=list(window_size))
-#     plotter.add_mesh(
-#         mesh,
-#         scalars='u',
-#         cmap=colormap,
-#         smooth_shading=True,
-#         show_edges=show_edges,
-#     )
-#     plotter.show_axes()
-#     plotter.show()
-
-#     return mesh
 
 def pv_movie_maker(cluster, u, colormap="inferno", movie_file="rotate.mp4",
                           n_frames=180, framerate=30, window_size=(1280, 960), zoom = 2.0):
